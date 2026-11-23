@@ -24,6 +24,15 @@ playlist membership. Filters combine across groups and apply before pagination.
 Counts represent listening occurrences matching the text query, independently of
 filter selection. Choices persist in preferences and shareable Music URLs.
 
+Music also contributes listens to the combined **History** page and daily heatmap.
+The host merges shared Google activity IDs and exact video/time overlaps once,
+labels listens as Music, and keeps distinct repetitions. It uses canonical video
+metadata where available, without importing Music rows into core storage.
+Saved exact listens remain on History when the Google cookie expires; the Music
+page still switches to its feed backup. With no exact listens saved, History
+shows feed entries at the end with their original date-group labels, excluded
+from the daily heatmap. Music sidebar filters do not filter the combined History.
+
 ## Install for development
 
 Requires YTL plugin API 2 and the feature declarations in `ytl-plugin.json`.

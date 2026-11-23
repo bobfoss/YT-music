@@ -200,6 +200,26 @@ class MusicTests(unittest.TestCase):
                 self.assertEqual(result["filterCounts"][f"availability_{category}"], 1)
                 self.assertEqual(result["filterCounts"]["reaction_disliked"], 1)
 
+    def test_history_contribution_keeps_exact_identities_and_raw_fallback_labels(self):
+        self.plugin.run_worker("history", {}, self.runtime)
+        rows = list(self.plugin.history_occurrences())
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0]["id"], "two")
+        self.assertEqual(rows[0]["activity_id"], "two")
+        self.assertEqual(rows[0]["watched_at"], "2026-11-22T08:16:00Z")
+        self.assertEqual(rows[0]["label"], "Music")
+        self.context.my_activity_session.side_effect = AuthError("expired")
+        self.plugin.run_worker("history", {}, self.runtime)
+        rows = list(self.plugin.history_occurrences())
+        self.assertEqual(len(rows), 2)  # Credential expiry cannot erase dated History.
+        with connection(self.plugin.db_path) as conn:
+            conn.execute("DELETE FROM listening_events")
+        rows = list(self.plugin.history_occurrences())
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["played_label"], "Last week")
+        self.assertNotIn("watched_at", rows[0])
+        self.assertNotIn("watch_date", rows[0])
+
     def test_fresh_schema_reinitialization_preserves_data_and_rejects_future_version(self):
         with connection(self.plugin.db_path) as conn:
             store_listens(conn, [event()])

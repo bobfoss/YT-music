@@ -21,7 +21,7 @@ class YTMusicPlugin:
                               "browser_collections_v1", "browser_collection_sections_v1",
                               "browser_collection_headers_v1", "browser_worker_actions_v1", "library_video_lookup_v1",
                               "library_video_filter_metadata_v1", "plugin_search_filters_v1",
-                              "browser_collection_filter_groups_v1"}
+                              "browser_collection_filter_groups_v1", "history_occurrences_v1"}
     capabilities = {"music_history", "worker_processes"}
     browser_collection = {"label": "Music", "section": "Music"}
     browser_assets = ({"path": "browser.js", "type": "script"}, {"path": "browser.css", "type": "style"})
@@ -132,6 +132,24 @@ class YTMusicPlugin:
             with connection(self.db_path) as conn:
                 set_setting(conn, "syncing", "0")
                 set_setting(conn, "last_attempt", utc_now())
+
+    def history_occurrences(self) -> Iterator[dict[str, Any]]:
+        with connection(self.db_path) as conn:
+            if setting(conn, "active_source") == "activity" or conn.execute("SELECT 1 FROM listening_events LIMIT 1").fetchone():
+                rows = conn.execute("""SELECT e.event_id, e.video_id, e.listened_at,
+                    COALESCE(NULLIF(f.title,''),t.title) AS title, COALESCE(f.artists,'') AS artists,
+                    COALESCE(f.duration,'') AS duration, COALESCE(f.thumbnail_url,'') AS thumbnail_url
+                    FROM listening_events e JOIN tracks t ON t.video_id=e.video_id
+                    LEFT JOIN feed_entries f ON f.position=(SELECT MIN(position) FROM feed_entries WHERE video_id=e.video_id)
+                    ORDER BY e.listened_at DESC, e.event_id""")
+                for row in rows:
+                    yield {**dict(row), "id": row["event_id"], "activity_id": row["event_id"],
+                           "watched_at": row["listened_at"], "channel": row["artists"],
+                           "label": "Music", "action": "Listened", "url": f"https://music.youtube.com/watch?v={row['video_id']}"}
+            else:
+                for row in conn.execute("SELECT * FROM feed_entries ORDER BY position"):
+                    yield {**dict(row), "id": f"feed:{row['position']}", "channel": row["artists"],
+                           "label": "Music", "action": "Listened", "url": f"https://music.youtube.com/watch?v={row['video_id']}"}
 
     def handle_api(self, method: str, path: str, query: dict[str, list[str]]) -> tuple[int, dict[str, Any]] | None:
         if method != "GET":
