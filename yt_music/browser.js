@@ -34,6 +34,7 @@
     const url = item.video_id ? `https://music.youtube.com/watch?v=${encodeURIComponent(item.video_id)}` : '';
     const card = host.ui.createVideoCard({
       className: 'ytm-card', resultKind: 'Music', title: item.title,
+      thumbnailUrl: item.thumbnail_url,
       titleHref: url, titleTarget: '_blank',
       channelHtml: escape(item.artists),
       details: [escape(item.album)], durationDetails: [escape(item.duration)],
@@ -42,14 +43,6 @@
         ? `Listened ${host.ui.formatTime(item.listened_at)}` : item.played_label)}</div>`,
     });
     card.dataset.musicEntry = item.event_id || String(item.position);
-    // Keep the shared card body, typography and layout; the feed supplies remote artwork.
-    if (item.thumbnail_url?.startsWith('https://')) {
-      const wrap = element('div', 'thumb-wrap');
-      const image = element('img', 'thumb');
-      image.src = item.thumbnail_url; image.alt = ''; image.loading = 'lazy';
-      image.referrerPolicy = 'no-referrer';
-      wrap.append(image); card.prepend(wrap);
-    }
     return card;
   }
 

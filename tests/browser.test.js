@@ -31,6 +31,10 @@ test('Music reuses shared cards, escapes source text and never invents a date', 
   assert.equal(coarse.options.titleHref, 'https://music.youtube.com/watch?v=abcdefghijk');
   assert.match(coarse.options.watchDateHtml, /Last week/);
   assert.equal(coarse.children.length, 0);
+  assert.equal(coarse.options.thumbnailUrl, 'javascript:bad'); // Shared host validates artwork URLs.
+  const artwork = plugin.search.renderResult({thumbnail_url: 'https://example.test/art.jpg'}, host);
+  assert.equal(artwork.options.thumbnailUrl, 'https://example.test/art.jpg');
+  assert.equal(artwork.children.length, 0); // No plugin-owned thumbnail DOM.
   const exact = plugin.search.renderResult({video_id: 'abcdefghijk', event_id: 'event', listened_at: '2026-11-22T00:00:00Z'}, host);
   assert.match(exact.options.watchDateHtml, /Listened local:2026-11-22T00:00:00Z/);
 });

@@ -22,7 +22,7 @@ class YTMusicPlugin:
                               "browser_collection_headers_v1", "library_video_lookup_v1",
                               "library_video_filter_metadata_v1", "plugin_search_filters_v1",
                               "browser_collection_filter_groups_v1", "history_occurrences_v1",
-                              "browser_result_filter_groups_v1"}
+                              "browser_result_filter_groups_v1", "browser_video_card_artwork_v1"}
     capabilities = {"music_history", "worker_processes"}
     browser_collection = {"label": "Music", "section": "Music"}
     browser_assets = ({"path": "browser.js", "type": "script"}, {"path": "browser.css", "type": "style"})

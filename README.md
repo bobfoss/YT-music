@@ -30,6 +30,8 @@ Music also contributes listens to the combined **History** page and daily heatma
 The host merges shared Google activity IDs and exact video/time overlaps once,
 labels listens as Music, and keeps distinct repetitions. It uses canonical video
 metadata where available, without importing Music rows into core storage.
+Artwork is rendered by the host's shared video-card builder, also used by Search
+and History, through the `browser_video_card_artwork_v1` feature.
 Saved exact listens remain on History when the Google cookie expires; the Music
 page still switches to its feed backup. With no exact listens saved, History
 shows feed entries at the end with their original date-group labels, excluded
