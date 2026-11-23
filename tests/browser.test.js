@@ -51,6 +51,7 @@ test('collection forwards query, pagination and chronological order to its own A
 test('home Search exposes Music results and uses the same filters as the collection', async () => {
   const {plugin, host} = setup();
   assert.equal(plugin.search.fetchEmptyQuery, true);
+  assert.equal(plugin.search.defaultEnabled, true);
   assert.equal(plugin.search.fetch, plugin.collection.fetch);
   let params;
   host.requestJson = async (_path, value) => { params = value; return {total: 4}; };

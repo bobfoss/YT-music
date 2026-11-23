@@ -17,7 +17,9 @@ last successful check are shown on the page.
 
 The home Search page and Music page include Availability, Reactions and Playlist
 membership filters under the Music sidebar section. Home Search includes Music
-results, with a Music checkbox to include or exclude them independently.
+results, with a Music checkbox checked by default. Unchecking it hides Music
+occurrences and canonical cards identified by the host as Music-only history.
+The top-level choice persists in the Search URL, including across reloads.
 They use current canonical library metadata through the host's read-only lookup;
 no account fetch is needed when toggling a filter. Membership means membership in
 any playlist stored in YTL. Tracks absent from YTL have unknown availability
