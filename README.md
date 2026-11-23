@@ -15,6 +15,15 @@ successful Google refresh returns to exact history automatically. A transient
 network or parser failure retains available exact history. The source and
 last successful check are shown on the page.
 
+The sidebar includes Availability, Reactions and Playlist membership filters.
+They use current canonical library metadata through the host's read-only lookup;
+no account fetch is needed when toggling a filter. Membership means membership in
+any playlist stored in YTL. Tracks absent from YTL have unknown availability
+(unless the feed explicitly says unavailable), no known reaction, and no library
+playlist membership. Filters combine across groups and apply before pagination.
+Counts represent listening occurrences matching the text query, independently of
+filter selection. Choices persist in preferences and shareable Music URLs.
+
 ## Install for development
 
 Requires YTL plugin API 2 and the feature declarations in `ytl-plugin.json`.

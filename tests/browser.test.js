@@ -41,7 +41,7 @@ test('collection forwards query, pagination and chronological order to its own A
   host.requestJson = async (...value) => { args = value; return {total: 1}; };
   await plugin.collection.fetch({query: 'song', limit: 50, offset: 100, sort: 'oldest'}, host);
   assert.equal(args[0], 'collection');
-  assert.deepEqual({...args[1]}, {q: 'song', limit: 50, offset: 100, sort: 'oldest'});
+  assert.deepEqual({...args[1]}, {q: 'song', limit: 50, offset: 100, sort: 'oldest', filters: '{}'});
 });
 
 test('rapid refresh clicks enqueue only once and refresh results after completion', async () => {
@@ -70,4 +70,23 @@ test('failed refresh exposes an error and retains the current results', async ()
   await controls.children[0].handlers.click();
   assert.equal(controls.children[2].textContent, 'Queue unavailable');
   assert.equal(refreshed, false);
+});
+
+
+test('Music declares independent persistent facet groups and forwards every choice', async () => {
+  const {plugin, host} = setup();
+  assert.equal(plugin.search.filters.length, 11);
+  assert.deepEqual([...new Set(plugin.search.filters.map(option => option.group))],
+    ['Availability', 'Reactions', 'Playlist membership']);
+  const keys = new Set();
+  for (const option of plugin.search.filters) {
+    assert.ok(option.disabledPreferenceKey.startsWith('plugins.music.'));
+    assert.ok(!keys.has(option.hashParam));
+    keys.add(option.hashParam);
+  }
+  let request;
+  host.requestJson = async (_path, params) => { request = params; };
+  const filters = {reaction_liked: false, membership_non_member: false};
+  await plugin.collection.fetch({query: '', limit: 50, offset: 0, sort: 'newest', filters}, host);
+  assert.deepEqual(JSON.parse(request.filters), filters);
 });

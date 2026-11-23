@@ -9,7 +9,7 @@ from typing import Any
 
 from . import __version__
 from .acquisition import CaptureStopped, capture_feed
-from .database import connection, initialize, search, set_setting, setting, store_feed, store_listens, utc_now
+from .database import FILTER_KEYS, connection, initialize, search, set_setting, setting, store_feed, store_listens, utc_now
 
 
 class YTMusicPlugin:
@@ -19,7 +19,9 @@ class YTMusicPlugin:
     plugin_api_version = 2
     required_host_features = {"youtube_browse_session_v1", "my_activity_watch_pages_v1", "my_activity_session_v1",
                               "browser_collections_v1", "browser_collection_sections_v1",
-                              "browser_collection_headers_v1", "browser_worker_actions_v1"}
+                              "browser_collection_headers_v1", "browser_worker_actions_v1", "library_video_lookup_v1",
+                              "library_video_filter_metadata_v1", "plugin_search_filters_v1",
+                              "browser_collection_filter_groups_v1"}
     capabilities = {"music_history", "worker_processes"}
     browser_collection = {"label": "Music", "section": "Music"}
     browser_assets = ({"path": "browser.js", "type": "script"}, {"path": "browser.css", "type": "style"})
@@ -147,8 +149,18 @@ class YTMusicPlugin:
         sort = value("sort", "newest")
         if sort not in {"newest", "oldest"}:
             return 400, {"error": "Invalid Music sort"}
+        try:
+            filters = json.loads(value("filters", "{}"))
+            if not isinstance(filters, dict) or any(key not in FILTER_KEYS or type(enabled) is not bool
+                                                    for key, enabled in filters.items()):
+                raise ValueError("Invalid filters")
+        except (ValueError, TypeError):
+            return 400, {"error": "Invalid Music filters"}
         with connection(self.db_path) as conn:
-            return 200, search(conn, value("q")[:2000], limit, offset, sort)
+            video_ids = [row[0] for row in conn.execute(
+                "SELECT video_id FROM tracks UNION SELECT video_id FROM feed_entries WHERE video_id<>''")]
+            metadata = tuple(self.context.library_videos(video_ids))
+            return 200, search(conn, value("q")[:2000], limit, offset, sort, filters, metadata)
 
     def handle_browser_asset(self, path: str) -> tuple[str, bytes]:
         if path not in {"browser.js", "browser.css"}:

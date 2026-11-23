@@ -73,6 +73,7 @@ class MusicTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.context = Mock()
         self.context.plugin_config = {}
+        self.context.library_videos.return_value = ()
         self.context.resolve_path.side_effect = lambda value: self.root / value
         self.context.youtube_browse_session.return_value.browse.return_value = page(row())
         self.activity = Mock()
@@ -147,6 +148,57 @@ class MusicTests(unittest.TestCase):
         self.assertEqual(self.plugin.handle_api("GET", "collection", {"limit": ["invalid"]})[0], 400)
         self.assertEqual(self.plugin.handle_api("GET", "collection", {"sort": ["sql"]})[0], 400)
         self.assertIsNone(self.plugin.handle_api("POST", "collection", {}))
+
+    def test_filters_preserve_occurrences_counts_pagination_and_both_sources(self):
+        from yt_music.database import FILTER_GROUPS, set_setting
+        self.plugin.run_worker("history", {}, self.runtime)
+        with connection(self.plugin.db_path) as conn:
+            store_listens(conn, [{**event("other"), "video_id": "12345678901"}])
+            rows, _ = parse_feed_page(page(row(), row(), row("12345678901")))
+            store_feed(conn, rows)
+        self.context.library_videos.return_value = (
+            {"video_id": "abcdefghijk", "availability_category": "public", "reaction": "LIKE", "playlist_member": 1},
+        )
+        def request(filters=None, **kwargs):
+            code, result = self.plugin.handle_api("GET", "collection", {
+                "filters": [json.dumps(filters or {})], **{key: [str(value)] for key, value in kwargs.items()}})
+            self.assertEqual(code, 200)
+            return result
+        for source in ("activity", "feed"):
+            with connection(self.plugin.db_path) as conn:
+                set_setting(conn, "active_source", source)
+            baseline = request()
+            self.assertEqual(baseline["total"], 3)
+            self.assertEqual(baseline["filterCounts"]["availability_unknown"], 1)
+            for group, values in FILTER_GROUPS.items():
+                filters = {f"{group}_{value}": False for value in values}
+                self.assertEqual(request(filters)["total"], 0)
+            for filters in ({"availability_unknown": False}, {"reaction_none": False}, {"membership_non_member": False}):
+                result = request(filters, limit=1, offset=99)
+                self.assertEqual(result["total"], 2)
+                self.assertEqual(result["offset"], 1)
+                self.assertEqual(result["catalogTotal"], 3)
+                self.assertEqual(result["filterCounts"], baseline["filterCounts"])
+            self.assertEqual(request({"reaction_liked": False, "membership_non_member": False})["total"], 0)
+            self.assertEqual(request(q="absent")["filterCounts"]["reaction_liked"], 0)
+        # Read current metadata on every request; do not persist a stale canonical copy.
+        self.context.library_videos.return_value = ()
+        self.assertEqual(request({"availability_unknown": False})["total"], 0)
+        for value in ('[]', '{"bogus":true}', '{"reaction_liked":1}', 'not json'):
+            self.assertEqual(self.plugin.handle_api("GET", "collection", {"filters": [value]})[0], 400)
+
+    def test_explicit_unavailable_feed_evidence_and_all_host_categories(self):
+        from yt_music.database import FILTER_GROUPS
+        rows, _ = parse_feed_page(page(row()))
+        rows[0]["unavailable"] = 1
+        with connection(self.plugin.db_path) as conn:
+            store_feed(conn, rows)
+            self.assertEqual(search(conn, "", 10, 0, "newest")["filterCounts"]["availability_unavailable"], 1)
+            for category in FILTER_GROUPS["availability"]:
+                result = search(conn, "", 10, 0, "newest", library_videos=(
+                    {"video_id": "abcdefghijk", "availability_category": category, "reaction": "DISLIKE", "playlist_member": 0},))
+                self.assertEqual(result["filterCounts"][f"availability_{category}"], 1)
+                self.assertEqual(result["filterCounts"]["reaction_disliked"], 1)
 
     def test_fresh_schema_reinitialization_preserves_data_and_rejects_future_version(self):
         with connection(self.plugin.db_path) as conn:

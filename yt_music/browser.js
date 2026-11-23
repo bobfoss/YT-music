@@ -86,14 +86,27 @@
     return card;
   }
 
+  const filterGroups = {
+    Availability: ['public', 'unlisted', 'private', 'members_only', 'unavailable', 'unknown'],
+    Reactions: ['none', 'liked', 'disliked'],
+    'Playlist membership': ['member', 'non_member'],
+  };
+  const prefixes = {Availability: 'availability', Reactions: 'reaction', 'Playlist membership': 'membership'};
+  const labels = {members_only: 'members only', none: 'no reaction', non_member: 'non-member'};
+  const filters = Object.entries(filterGroups).flatMap(([group, values]) => values.map(value => {
+    const key = `${prefixes[group]}_${value}`;
+    return {key, group, label: labels[value] || value, hashParam: `music-${key}`,
+      disabledPreferenceKey: `plugins.music.filters.hide_${key}`};
+  }));
+
   api.register({
     id: 'music',
     collection: {
       sorts: ['newest', 'oldest'], renderHeader,
-      fetch: ({query, limit, offset, sort}, host) => host.requestJson('collection', {q: query, limit, offset, sort}),
+      fetch: ({query, limit, offset, sort, filters = {}}, host) => host.requestJson('collection', {q: query, limit, offset, sort, filters: JSON.stringify(filters)}),
     },
     search: {
-      capability: 'music_history', label: 'Music',
+      capability: 'music_history', label: 'Music', filters,
       catalogCount: status => Number(status?.pluginStatus?.total || 0),
       renderResult,
     },

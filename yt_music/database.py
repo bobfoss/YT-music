@@ -73,7 +73,17 @@ def store_listens(conn: sqlite3.Connection, events: list[dict[str, Any]]) -> int
     return added
 
 
-def search(conn: sqlite3.Connection, query: str, limit: int, offset: int, sort: str) -> dict[str, Any]:
+FILTER_GROUPS = {
+    "availability": ("public", "unlisted", "private", "members_only", "unavailable", "unknown"),
+    "reaction": ("none", "liked", "disliked"),
+    "membership": ("member", "non_member"),
+}
+FILTER_KEYS = frozenset(f"{group}_{value}" for group, values in FILTER_GROUPS.items() for value in values)
+
+
+def search(conn: sqlite3.Connection, query: str, limit: int, offset: int, sort: str,
+           filters: dict[str, bool] | None = None,
+           library_videos: tuple[dict[str, Any], ...] = ()) -> dict[str, Any]:
     source = setting(conn, "active_source") or "feed"
     if source == "activity":
         dataset = """(SELECT e.event_id, e.video_id, e.listened_at,
@@ -86,16 +96,36 @@ def search(conn: sqlite3.Connection, query: str, limit: int, offset: int, sort: 
     else:
         dataset = "feed_entries"
         order = "position DESC" if sort == "oldest" else "position ASC"
+    conn.execute("DROP TABLE IF EXISTS temp.music_metadata")
+    conn.execute("CREATE TEMP TABLE music_metadata(video_id TEXT PRIMARY KEY, availability TEXT, reaction TEXT, membership TEXT)")
+    conn.executemany("INSERT INTO music_metadata VALUES (?,?,?,?)", (
+        (video["video_id"], video["availability_category"],
+         {"LIKE": "liked", "DISLIKE": "disliked"}.get(str(video.get("reaction") or "").upper(), "none"),
+         "member" if video.get("playlist_member") else "non_member") for video in library_videos))
+    dataset = f"""(SELECT music.*, COALESCE(meta.availability,
+        CASE WHEN music.unavailable OR COALESCE(music.video_id,'')='' THEN 'unavailable' ELSE 'unknown' END) AS availability,
+        COALESCE(meta.reaction,'none') AS reaction, COALESCE(meta.membership,'non_member') AS membership
+        FROM {dataset} music LEFT JOIN music_metadata meta ON meta.video_id=music.video_id)"""
     where, args = [], []
     for term in query.casefold().split():
         where.append("instr(casefold(title || ' ' || artists || ' ' || album), ?) > 0")
         args.append(term)
     clause = " WHERE " + " AND ".join(where) if where else ""
+    filter_counts = {key: 0 for key in FILTER_KEYS}
+    for group in FILTER_GROUPS:
+        for row in conn.execute(f"SELECT {group}, COUNT(*) FROM {dataset}{clause} GROUP BY {group}", args):
+            filter_counts[f"{group}_{row[0]}"] = row[1]
+    filters = filters or {}
+    for group, values in FILTER_GROUPS.items():
+        selected = [value for value in values if filters.get(f"{group}_{value}", True)]
+        where.append(f"{group} IN ({','.join('?' for _ in selected)})" if selected else "0")
+        args.extend(selected)
+    clause = " WHERE " + " AND ".join(where)
     total = conn.execute(f"SELECT COUNT(*) FROM {dataset}" + clause, args).fetchone()[0]
     catalog_total = conn.execute(f"SELECT COUNT(*) FROM {dataset}").fetchone()[0]
     offset = min(offset, max(0, (total - 1) // limit * limit))
     rows = conn.execute(f"SELECT * FROM {dataset}{clause} ORDER BY {order} LIMIT ? OFFSET ?", [*args, limit, offset])
     return {"total": total, "catalogTotal": catalog_total, "limit": limit, "offset": offset, "results": [dict(row) for row in rows],
-            "source": source, "checkedAt": setting(conn, source + "_checked_at"), "lastAttempt": setting(conn, "last_attempt"),
+            "filterCounts": filter_counts, "source": source, "checkedAt": setting(conn, source + "_checked_at"), "lastAttempt": setting(conn, "last_attempt"),
             "historyComplete": setting(conn, "activity_complete") == "1", "syncing": setting(conn, "syncing") == "1",
             "error": setting(conn, "last_error")}
