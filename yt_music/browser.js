@@ -99,14 +99,19 @@
       disabledPreferenceKey: `plugins.music.filters.hide_${key}`};
   }));
 
+  const fetchMusic = ({query, limit, offset, sort, filters = {}}, host) => host.requestJson('collection', {
+    q: query, limit, offset, sort: sort === 'oldest' ? 'oldest' : 'newest', filters: JSON.stringify(filters),
+  });
+
   api.register({
     id: 'music',
     collection: {
       sorts: ['newest', 'oldest'], renderHeader,
-      fetch: ({query, limit, offset, sort, filters = {}}, host) => host.requestJson('collection', {q: query, limit, offset, sort, filters: JSON.stringify(filters)}),
+      fetch: fetchMusic,
     },
     search: {
       capability: 'music_history', label: 'Music', filters,
+      fetch: fetchMusic, fetchEmptyQuery: true,
       catalogCount: status => Number(status?.pluginStatus?.total || 0),
       renderResult,
     },

@@ -15,14 +15,16 @@ successful Google refresh returns to exact history automatically. A transient
 network or parser failure retains available exact history. The source and
 last successful check are shown on the page.
 
-The sidebar includes Availability, Reactions and Playlist membership filters.
+The home Search page and Music page include Availability, Reactions and Playlist
+membership filters under the Music sidebar section. Home Search includes Music
+results, with a Music checkbox to include or exclude them independently.
 They use current canonical library metadata through the host's read-only lookup;
 no account fetch is needed when toggling a filter. Membership means membership in
 any playlist stored in YTL. Tracks absent from YTL have unknown availability
 (unless the feed explicitly says unavailable), no known reaction, and no library
 playlist membership. Filters combine across groups and apply before pagination.
 Counts represent listening occurrences matching the text query, independently of
-filter selection. Choices persist in preferences and shareable Music URLs.
+filter selection. Choices persist across both pages in preferences and shareable URLs.
 
 Music also contributes listens to the combined **History** page and daily heatmap.
 The host merges shared Google activity IDs and exact video/time overlaps once,
