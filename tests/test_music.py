@@ -231,6 +231,10 @@ class MusicTests(unittest.TestCase):
             initialize(self.plugin.db_path)
 
     def test_assets_manifest_and_stable_worker_identity(self):
+        process, = self.plugin.worker_processes()
+        self.assertEqual(process["admin_surface"], "advanced")
+        self.assertEqual(process["button_label"], "Refresh Music history")
+        self.assertEqual(process["hooks"], ["library_update"])
         one = list(self.plugin.plan_worker("history", SimpleNamespace(), {}))
         self.assertEqual(one, list(self.plugin.plan_worker("history", SimpleNamespace(), {"manual": True})))
         manifest = json.loads(Path(__file__).parents[1].joinpath("yt_music/ytl-plugin.json").read_text())

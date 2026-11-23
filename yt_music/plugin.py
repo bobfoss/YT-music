@@ -19,7 +19,7 @@ class YTMusicPlugin:
     plugin_api_version = 2
     required_host_features = {"youtube_browse_session_v1", "my_activity_watch_pages_v1", "my_activity_session_v1",
                               "browser_collections_v1", "browser_collection_sections_v1",
-                              "browser_collection_headers_v1", "browser_worker_actions_v1", "library_video_lookup_v1",
+                              "browser_collection_headers_v1", "library_video_lookup_v1",
                               "library_video_filter_metadata_v1", "plugin_search_filters_v1",
                               "browser_collection_filter_groups_v1", "history_occurrences_v1",
                               "browser_result_filter_groups_v1"}
@@ -57,7 +57,7 @@ class YTMusicPlugin:
     def worker_processes(self) -> tuple[dict[str, Any], ...]:
         return ({"id": "history", "name": "Refresh Music history", "service": "youtube", "max_in_flight": 1,
                  "description": "Read exact YouTube Music activity, with the YTM history feed as a fallback. Saved history survives failed refreshes.",
-                 "hooks": ["library_update"], "admin_surface": "basic", "button_label": "Refresh Music history"},)
+                 "hooks": ["library_update"], "admin_surface": "advanced", "button_label": "Refresh Music history"},)
 
     def plan_worker(self, worker_id: str, context: Any, params: dict[str, Any]) -> Iterator[dict[str, Any]]:
         if worker_id != "history":

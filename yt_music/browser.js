@@ -8,7 +8,6 @@
     node.textContent = text;
     return node;
   };
-  let refreshing = false;
 
   function renderHeader(payload, host) {
     const header = element('div', 'ytm-header');
@@ -17,48 +16,16 @@
       ? `Exact listening history from Google activity${payload.historyComplete ? '' : (payload.syncing ? ' · Initial collection in progress' : ' · Initial collection incomplete')}`
       : 'YouTube Music history feed · Date groups are shown as supplied by YTM');
     if (payload.checkedAt) message.append(document.createTextNode(` · Checked ${host.ui.formatTime(payload.checkedAt)}`));
-    const button = element('button', '', refreshing || payload.syncing ? 'Refreshing…' : 'Refresh Music history');
-    button.type = 'button';
-    button.disabled = refreshing || payload.syncing;
     const progress = element('span', 'details', payload.syncing ? 'Collecting history in the background. Use Refresh to check progress.' : '');
     progress.setAttribute('role', 'status');
-    button.addEventListener('click', async () => {
-      if (refreshing) return;
-      refreshing = true;
-      button.disabled = true;
-      button.textContent = 'Refreshing…';
-      try {
-        const previous = (await host.requestJson('status')).lastAttempt;
-        await host.enqueueWorker('history');
-        progress.textContent = 'Refresh queued…';
-        for (let attempt = 0; attempt < 60; attempt++) {
-          await new Promise(resolve => setTimeout(resolve, 1500));
-          if (!header.isConnected) return;
-          const status = await host.requestJson('status');
-          progress.textContent = status.syncing ? `Collecting history… ${status.listens} exact listens saved` : 'Waiting for the worker queue…';
-          if (status.lastAttempt !== previous && !status.syncing) {
-            refreshing = false;
-            await host.refreshSearch();
-            return;
-          }
-        }
-        progress.textContent = 'Collection continues in the background. Use Refresh to check progress, or view the queue in Admin.';
-      } catch (error) {
-        progress.textContent = error.message;
-      } finally {
-        refreshing = false;
-        button.disabled = false;
-        button.textContent = 'Refresh Music history';
-      }
-    });
     const controls = element('div', 'ytm-controls');
     const source = element('a', '', 'Open YTM history');
     source.href = 'https://music.youtube.com/history';
     source.target = '_blank'; source.rel = 'noreferrer';
-    controls.append(button, source, progress);
+    controls.append(source, progress);
     header.append(message, controls);
     if (payload.error) header.append(element('div', 'details', payload.error));
-    if (!payload.checkedAt && !payload.syncing) header.append(element('div', 'details', 'Refresh Music history to load your listening history.'));
+    if (!payload.checkedAt && !payload.syncing) header.append(element('div', 'details', 'Use Refresh Music history in Admin > Advanced > Plugins > YT Music to load your listening history.'));
     return header;
   }
 

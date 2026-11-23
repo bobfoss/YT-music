@@ -57,34 +57,18 @@ test('home Search exposes Music results and uses the same filters as the collect
   assert.equal(params.offset, 5);
 });
 
-test('rapid refresh clicks enqueue only once and refresh results after completion', async () => {
+test('Music header is read-only and directs initial collection to Advanced Admin', () => {
   const {plugin, host} = setup();
-  let queued = 0, refreshes = 0, reads = 0, replacement;
-  host.enqueueWorker = async id => { assert.equal(id, 'history'); queued++; };
-  host.requestJson = async () => ({lastAttempt: ++reads === 1 ? 'old' : 'new', syncing: false});
-  host.refreshSearch = async () => { refreshes++; replacement = plugin.collection.renderHeader({source: 'activity', historyComplete: true}, host); };
-  const header = plugin.collection.renderHeader({source: 'activity', historyComplete: true}, host);
-  const button = header.children[1].children[0];
-  await Promise.all([button.handlers.click(), button.handlers.click()]);
-  assert.equal(queued, 1);
-  assert.equal(refreshes, 1);
-  assert.equal(button.disabled, false);
-  assert.equal(Boolean(replacement.children[1].children[0].disabled), false);
-});
-
-test('failed refresh exposes an error and retains the current results', async () => {
-  const {plugin, host} = setup();
-  let refreshed = false;
-  host.requestJson = async () => ({lastAttempt: 'old'});
-  host.enqueueWorker = async () => { throw new Error('Queue unavailable'); };
-  host.refreshSearch = async () => { refreshed = true; };
-  const header = plugin.collection.renderHeader({source: 'feed'}, host);
+  const header = plugin.collection.renderHeader({source: 'feed', error: 'Saved history retained'}, host);
   const controls = header.children[1];
-  await controls.children[0].handlers.click();
-  assert.equal(controls.children[2].textContent, 'Queue unavailable');
-  assert.equal(refreshed, false);
+  assert.deepEqual(controls.children.map(node => node.tagName), ['a', 'span']);
+  assert.equal(controls.children[0].href, 'https://music.youtube.com/history');
+  assert.equal(header.children[2].textContent, 'Saved history retained');
+  assert.match(header.children[3].textContent, /Admin > Advanced > Plugins > YT Music/);
+  const syncing = plugin.collection.renderHeader({source: 'activity', syncing: true, checkedAt: '2026-11-23T08:00:00Z'}, host);
+  assert.match(syncing.children[1].children[1].textContent, /Collecting history in the background/);
+  assert.equal(syncing.children.length, 2);
 });
-
 
 test('Music declares independent persistent facet groups and forwards every choice', async () => {
   const {plugin, host} = setup();

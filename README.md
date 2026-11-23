@@ -46,8 +46,9 @@ From the YT Library checkout:
 
 Add `"music": {"enabled": true, "config": "plugin-data/music/yt_music.config.json"}`
 under `plugins` in `yt_library.config.json`, then restart using
-`scripts\service.ps1 restart`. Select **Music**, then **Refresh Music history**.
-The same action is available in Admin; normal library Update also queues it.
+`scripts\service.ps1 restart`. Open **Admin**, enable **Advanced**, then select
+**Plugins → YT Music → Refresh Music history**. Normal library Update also queues
+it. The Music page shows collection status and a link to YTM history.
 
 YTL owns both cookie sessions, proxy policy, authenticated requests, request
 pacing, queue state, and logs. No new OAuth grant or copied credentials are needed.
