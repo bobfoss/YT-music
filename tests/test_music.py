@@ -1,0 +1,173 @@
+from contextlib import nullcontext
+import json
+from pathlib import Path
+from types import SimpleNamespace
+import tempfile
+import unittest
+from unittest.mock import Mock
+
+from yt_music.acquisition import CaptureStopped, capture_feed, parse_feed_page
+from yt_music.database import connection, initialize, search, setting, store_feed, store_listens
+from yt_music.plugin import YTMusicPlugin
+
+
+def row(video_id="abcdefghijk", title="Song"):
+    return {"musicResponsiveListItemRenderer": {
+        "playlistItemData": {"videoId": video_id},
+        "flexColumns": [{"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": value}]}}}
+                        for value in (title, "Artist", "Album")],
+    }}
+
+
+def page(*items, token=""):
+    shelf = {"title": {"runs": [{"text": "Last week"}]}, "contents": list(items)}
+    if token:
+        shelf["continuations"] = [{"nextContinuationData": {"continuation": token}}]
+    return {"contents": [{"musicShelfRenderer": shelf}]}
+
+
+def event(identity="one", date="2026-11-22T08:15:00.123456Z", host="music.youtube.com"):
+    return {"event_id": identity, "video_id": "abcdefghijk", "watched_at": date, "title": "Song",
+            "url": f"https://{host}/watch?v=abcdefghijk"}
+
+
+class AuthError(RuntimeError):
+    authentication_required = True
+
+
+class AcquisitionTests(unittest.TestCase):
+    def test_feed_preserves_duplicates_missing_titles_and_coarse_dates(self):
+        rows, tokens = parse_feed_page(page(row(), row(title="")))
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[1]["title"], "")
+        self.assertEqual(rows[0]["played_label"], "Last week")
+        self.assertNotIn("listened_at", rows[0])
+        self.assertEqual(tokens, [])
+
+    def test_complete_pagination_and_loop_or_limit_rejection(self):
+        transport = Mock()
+        transport.browse.side_effect = [page(row(), token="next"), page(row())]
+        self.assertEqual(len(capture_feed(transport, lambda: False)), 2)
+        transport.browse.side_effect = [page(row(), token="next"), page(row(), token="next")]
+        with self.assertRaisesRegex(ValueError, "repeated"):
+            capture_feed(transport, lambda: False)
+        transport.browse.side_effect = [page(row(), token="next")]
+        with self.assertRaisesRegex(ValueError, "page limit"):
+            capture_feed(transport, lambda: False, 1)
+
+    def test_unrecognized_signed_out_and_cancelled_feeds_are_not_empty_success(self):
+        for data in ({}, {"error": {}}, {"responseContext": {"loggedOut": True}}, page({"unknownRenderer": {}})):
+            with self.assertRaises(ValueError):
+                parse_feed_page(data)
+        transport = Mock()
+        with self.assertRaises(CaptureStopped):
+            capture_feed(transport, lambda: True)
+        transport.browse.assert_not_called()
+        self.assertEqual(parse_feed_page({"musicNotifierShelfRenderer": {"title": {"simpleText": "Your history is empty"}}}), ([], []))
+
+
+class MusicTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.context = Mock()
+        self.context.plugin_config = {}
+        self.context.resolve_path.side_effect = lambda value: self.root / value
+        self.context.youtube_browse_session.return_value.browse.return_value = page(row())
+        self.activity = Mock()
+        self.activity.youtube_watch_pages.return_value = iter([{"events": [event(), event("two", "2026-11-22T08:16:00Z"), event("ordinary", host="www.youtube.com")], "complete": True}])
+        self.context.my_activity_session.return_value = nullcontext(self.activity)
+        self.runtime = Mock()
+        self.runtime.stop_requested.return_value = False
+        self.plugin = YTMusicPlugin()
+        self.plugin.start(self.context)
+
+    def test_exact_source_repeated_listens_idempotence_and_fallback_recovery(self):
+        result = self.plugin.run_worker("history", {}, self.runtime)
+        self.assertEqual(result["found"], 2)
+        self.assertEqual(self.plugin.status()["source"], "activity")
+        self.assertEqual(self.plugin.status()["listens"], 2)
+        self.context.my_activity_session.side_effect = AuthError("cookie expired")
+        self.plugin.run_worker("history", {}, self.runtime)
+        self.assertEqual(self.plugin.status()["source"], "feed")
+        self.assertEqual(self.plugin.status()["listens"], 2)
+        self.context.my_activity_session.side_effect = None
+        self.activity.youtube_watch_pages.return_value = iter([{"events": [event()], "complete": True}])
+        self.plugin.run_worker("history", {}, self.runtime)
+        self.assertEqual(self.plugin.status()["source"], "activity")
+        self.assertEqual(self.plugin.status()["listens"], 2)
+        self.runtime.discover_videos.assert_not_called()
+
+    def test_valid_empty_primary_is_preferred_over_feed(self):
+        self.activity.youtube_watch_pages.return_value = iter([{"events": [], "complete": True}])
+        self.plugin.run_worker("history", {}, self.runtime)
+        self.assertEqual(self.plugin.status()["source"], "activity")
+        self.assertEqual(self.plugin.status()["total"], 0)
+
+    def test_transient_failure_preserves_available_exact_history(self):
+        self.plugin.run_worker("history", {}, self.runtime)
+        self.context.my_activity_session.side_effect = RuntimeError("temporary network failure")
+        self.plugin.run_worker("history", {}, self.runtime)
+        self.assertEqual(self.plugin.status()["source"], "activity")
+        self.assertEqual(self.plugin.status()["listens"], 2)
+
+    def test_failed_partial_feed_retains_snapshot_and_exact_data(self):
+        self.plugin.run_worker("history", {}, self.runtime)
+        self.context.youtube_browse_session.return_value.browse.side_effect = [page(row(title="Different"), token="next"), RuntimeError("network")]
+        self.context.my_activity_session.side_effect = RuntimeError("expired")
+        self.plugin.run_worker("history", {}, self.runtime)
+        with connection(self.plugin.db_path) as conn:
+            self.assertEqual(conn.execute("SELECT title FROM feed_entries").fetchone()[0], "Song")
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM listening_events").fetchone()[0], 2)
+
+    def test_no_completed_baseline_on_limit_and_incremental_early_stop_after_baseline(self):
+        self.plugin.config["max_activity_pages"] = 1
+        self.activity.youtube_watch_pages.return_value = iter([{"events": [event()], "complete": False}])
+        result = self.plugin.run_worker("history", {}, self.runtime)
+        self.assertEqual(result["outcome"], "partial")
+        self.assertFalse(self.plugin.status()["historyComplete"])
+        self.activity.youtube_watch_pages.return_value = iter([{"events": [event()], "complete": True}])
+        self.plugin.run_worker("history", {}, self.runtime)
+        def pages():
+            yield {"events": [event(date="2020-01-01T00:00:00Z")], "complete": False}
+            raise AssertionError("Must stop after reaching completed baseline")
+        self.activity.youtube_watch_pages.return_value = pages()
+        self.assertEqual(self.plugin.run_worker("history", {}, self.runtime)["outcome"], "complete")
+
+    def test_search_sort_unicode_pagination_and_invalid_input(self):
+        self.plugin.run_worker("history", {}, self.runtime)
+        with connection(self.plugin.db_path) as conn:
+            rows, _ = parse_feed_page(page(row(title="Beyoncé 100%_"), row(title="Beyoncé 100%_")))
+            store_feed(conn, rows)
+            result = search(conn, "BEYONCÉ 100%_", 1, 0, "oldest")
+            self.assertEqual(result["total"], 2)
+            self.assertEqual(result["results"][0]["event_id"], "one")
+            self.assertEqual(search(conn, "", 1, 99, "newest")["offset"], 1)
+        self.assertEqual(self.plugin.handle_api("GET", "collection", {"limit": ["invalid"]})[0], 400)
+        self.assertEqual(self.plugin.handle_api("GET", "collection", {"sort": ["sql"]})[0], 400)
+        self.assertIsNone(self.plugin.handle_api("POST", "collection", {}))
+
+    def test_fresh_schema_reinitialization_preserves_data_and_rejects_future_version(self):
+        with connection(self.plugin.db_path) as conn:
+            store_listens(conn, [event()])
+        initialize(self.plugin.db_path)
+        with connection(self.plugin.db_path) as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM listening_events").fetchone()[0], 1)
+            conn.execute("PRAGMA user_version=999")
+        with self.assertRaises(ValueError):
+            initialize(self.plugin.db_path)
+
+    def test_assets_manifest_and_stable_worker_identity(self):
+        one = list(self.plugin.plan_worker("history", SimpleNamespace(), {}))
+        self.assertEqual(one, list(self.plugin.plan_worker("history", SimpleNamespace(), {"manual": True})))
+        manifest = json.loads(Path(__file__).parents[1].joinpath("yt_music/ytl-plugin.json").read_text())
+        self.assertEqual(set(manifest["required_host_features"]), self.plugin.required_host_features)
+        with self.assertRaises(FileNotFoundError):
+            self.plugin.handle_browser_asset("../schema.sql")
+        with connection(self.plugin.db_path) as conn:
+            self.assertEqual(setting(conn, "syncing"), "0")
+
+
+if __name__ == "__main__":
+    unittest.main()

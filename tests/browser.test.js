@@ -1,0 +1,73 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const test = require('node:test');
+
+class Element {
+  constructor(tag) { this.tagName = tag; this.children = []; this.dataset = {}; this.handlers = {}; this.isConnected = true; }
+  append(...children) { this.children.push(...children); }
+  prepend(child) { this.children.unshift(child); }
+  setAttribute(name, value) { this[name] = value; }
+  addEventListener(name, callback) { this.handlers[name] = callback; }
+}
+
+function setup() {
+  let plugin;
+  const context = {window: {YTLibraryBrowserPlugins: {apiVersion: 2, register: value => { plugin = value; }}},
+    document: {createElement: tag => new Element(tag), createTextNode: text => ({textContent: text})},
+    setTimeout: callback => { callback(); }};
+  vm.runInNewContext(fs.readFileSync('yt_music/browser.js', 'utf8'), context);
+  const host = {ui: {formatTime: value => `local:${value}`, escapeHtml: value => String(value || '').replaceAll('<', '&lt;'),
+    createVideoCard: options => Object.assign(new Element('article'), {options})}};
+  return {plugin, host};
+}
+
+test('Music reuses shared cards, escapes source text and never invents a date', () => {
+  const {plugin, host} = setup();
+  const coarse = plugin.search.renderResult({video_id: 'abcdefghijk', title: '<title>', artists: '<artist>',
+    album: '<album>', played_label: 'Last week', position: 2, thumbnail_url: 'javascript:bad'}, host);
+  assert.equal(coarse.options.title, '<title>'); // Shared card owns title escaping.
+  assert.equal(coarse.options.channelHtml, '&lt;artist>');
+  assert.equal(coarse.options.titleHref, 'https://music.youtube.com/watch?v=abcdefghijk');
+  assert.match(coarse.options.watchDateHtml, /Last week/);
+  assert.equal(coarse.children.length, 0);
+  const exact = plugin.search.renderResult({video_id: 'abcdefghijk', event_id: 'event', listened_at: '2026-11-22T00:00:00Z'}, host);
+  assert.match(exact.options.watchDateHtml, /Listened local:2026-11-22T00:00:00Z/);
+});
+
+test('collection forwards query, pagination and chronological order to its own API', async () => {
+  const {plugin, host} = setup();
+  let args;
+  host.requestJson = async (...value) => { args = value; return {total: 1}; };
+  await plugin.collection.fetch({query: 'song', limit: 50, offset: 100, sort: 'oldest'}, host);
+  assert.equal(args[0], 'collection');
+  assert.deepEqual({...args[1]}, {q: 'song', limit: 50, offset: 100, sort: 'oldest'});
+});
+
+test('rapid refresh clicks enqueue only once and refresh results after completion', async () => {
+  const {plugin, host} = setup();
+  let queued = 0, refreshes = 0, reads = 0, replacement;
+  host.enqueueWorker = async id => { assert.equal(id, 'history'); queued++; };
+  host.requestJson = async () => ({lastAttempt: ++reads === 1 ? 'old' : 'new', syncing: false});
+  host.refreshSearch = async () => { refreshes++; replacement = plugin.collection.renderHeader({source: 'activity', historyComplete: true}, host); };
+  const header = plugin.collection.renderHeader({source: 'activity', historyComplete: true}, host);
+  const button = header.children[1].children[0];
+  await Promise.all([button.handlers.click(), button.handlers.click()]);
+  assert.equal(queued, 1);
+  assert.equal(refreshes, 1);
+  assert.equal(button.disabled, false);
+  assert.equal(Boolean(replacement.children[1].children[0].disabled), false);
+});
+
+test('failed refresh exposes an error and retains the current results', async () => {
+  const {plugin, host} = setup();
+  let refreshed = false;
+  host.requestJson = async () => ({lastAttempt: 'old'});
+  host.enqueueWorker = async () => { throw new Error('Queue unavailable'); };
+  host.refreshSearch = async () => { refreshed = true; };
+  const header = plugin.collection.renderHeader({source: 'feed'}, host);
+  const controls = header.children[1];
+  await controls.children[0].handlers.click();
+  assert.equal(controls.children[2].textContent, 'Queue unavailable');
+  assert.equal(refreshed, false);
+});

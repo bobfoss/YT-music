@@ -1,0 +1,3 @@
+.ytm-header { width: 100%; display: grid; gap: 8px; padding-top: 8px; }
+.ytm-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.ytm-card .thumb { object-fit: contain; }

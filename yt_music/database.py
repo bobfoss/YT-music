@@ -1,0 +1,101 @@
+"""Plugin-owned current feed storage. No YT Library database access."""
+
+from __future__ import annotations
+
+import sqlite3
+import re
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Iterator
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+
+
+@contextmanager
+def connection(path: Path) -> Iterator[sqlite3.Connection]:
+    conn = sqlite3.connect(path, timeout=30)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys=ON")
+    conn.create_function("casefold", 1, lambda value: str(value or "").casefold(), deterministic=True)
+    try:
+        with conn:
+            yield conn
+    finally:
+        conn.close()
+
+
+def initialize(path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with connection(path) as conn:
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+        if version not in (0, 1):
+            raise ValueError(f"Unsupported Music database version: {version}")
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.executescript(Path(__file__).with_name("schema.sql").read_text(encoding="utf-8"))
+
+
+def setting(conn: sqlite3.Connection, key: str) -> str:
+    row = conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+    return row[0] if row else ""
+
+
+def set_setting(conn: sqlite3.Connection, key: str, value: str) -> None:
+    conn.execute("INSERT INTO settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
+
+
+def store_feed(conn: sqlite3.Connection, rows: list[dict[str, Any]]) -> None:
+    conn.execute("DELETE FROM feed_entries")
+    for position, row in enumerate(rows):
+        conn.execute("""INSERT INTO feed_entries VALUES
+            (:position,:video_id,:title,:artists,:album,:duration,:thumbnail_url,:played_label,:unavailable)""",
+                     {**row, "position": position})
+    set_setting(conn, "feed_checked_at", utc_now())
+    set_setting(conn, "last_error", "")
+
+
+def store_listens(conn: sqlite3.Connection, events: list[dict[str, Any]]) -> int:
+    from urllib.parse import urlsplit
+
+    added = 0
+    for event in events:
+        if urlsplit(event.get("url", "")).hostname != "music.youtube.com":
+            continue
+        if not re.fullmatch(r"[A-Za-z0-9_-]{11}", event.get("video_id", "")):
+            continue
+        conn.execute("""INSERT INTO tracks(video_id,title) VALUES (?,?) ON CONFLICT(video_id)
+            DO UPDATE SET title=CASE WHEN excluded.title<>'' THEN excluded.title ELSE tracks.title END""",
+                     (event["video_id"], event.get("title") or ""))
+        added += conn.execute("INSERT OR IGNORE INTO listening_events VALUES (?,?,?)",
+                              (event["event_id"], event["video_id"], event["watched_at"])).rowcount
+    return added
+
+
+def search(conn: sqlite3.Connection, query: str, limit: int, offset: int, sort: str) -> dict[str, Any]:
+    source = setting(conn, "active_source") or "feed"
+    if source == "activity":
+        dataset = """(SELECT e.event_id, e.video_id, e.listened_at,
+            COALESCE(NULLIF(f.title,''), t.title) AS title, COALESCE(f.artists,'') AS artists,
+            COALESCE(f.album,'') AS album, COALESCE(f.duration,'') AS duration,
+            COALESCE(f.thumbnail_url,'') AS thumbnail_url, COALESCE(f.unavailable,0) AS unavailable
+            FROM listening_events e JOIN tracks t ON t.video_id=e.video_id
+            LEFT JOIN feed_entries f ON f.position=(SELECT MIN(position) FROM feed_entries WHERE video_id=e.video_id))"""
+        order = "listened_at ASC, event_id" if sort == "oldest" else "listened_at DESC, event_id"
+    else:
+        dataset = "feed_entries"
+        order = "position DESC" if sort == "oldest" else "position ASC"
+    where, args = [], []
+    for term in query.casefold().split():
+        where.append("instr(casefold(title || ' ' || artists || ' ' || album), ?) > 0")
+        args.append(term)
+    clause = " WHERE " + " AND ".join(where) if where else ""
+    total = conn.execute(f"SELECT COUNT(*) FROM {dataset}" + clause, args).fetchone()[0]
+    catalog_total = conn.execute(f"SELECT COUNT(*) FROM {dataset}").fetchone()[0]
+    offset = min(offset, max(0, (total - 1) // limit * limit))
+    rows = conn.execute(f"SELECT * FROM {dataset}{clause} ORDER BY {order} LIMIT ? OFFSET ?", [*args, limit, offset])
+    return {"total": total, "catalogTotal": catalog_total, "limit": limit, "offset": offset, "results": [dict(row) for row in rows],
+            "source": source, "checkedAt": setting(conn, source + "_checked_at"), "lastAttempt": setting(conn, "last_attempt"),
+            "historyComplete": setting(conn, "activity_complete") == "1", "syncing": setting(conn, "syncing") == "1",
+            "error": setting(conn, "last_error")}

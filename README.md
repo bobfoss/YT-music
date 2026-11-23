@@ -1,0 +1,56 @@
+# YT Music
+
+Optional YouTube Music listening history for YT Library. Adds **Music → Music**
+at `/music`, with search, chronological sorting, pagination and shared card layouts.
+
+The page prefers exact Google My Activity records whose source URL identifies
+`music.youtube.com`. Ordinary YouTube watches are not classified by title, artist
+or video category. Repeated listens remain separate occurrences; IDs make refreshes
+idempotent. No core history rows are inserted or removed.
+
+If Google authentication is unavailable, the page switches to the authenticated YouTube
+Music history feed. It displays the feed's date groups and ordering without
+inventing timestamps. The saved exact history survives this fallback. A later
+successful Google refresh returns to exact history automatically. A transient
+network or parser failure retains available exact history. The source and
+last successful check are shown on the page.
+
+## Install for development
+
+Requires YTL plugin API 2 and the feature declarations in `ytl-plugin.json`.
+From the YT Library checkout:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install --no-deps -e '../YT Music'
+```
+
+Add `"music": {"enabled": true, "config": "plugin-data/music/yt_music.config.json"}`
+under `plugins` in `yt_library.config.json`, then restart using
+`scripts\service.ps1 restart`. Select **Music**, then **Refresh Music history**.
+The same action is available in Admin; normal library Update also queues it.
+
+YTL owns both cookie sessions, proxy policy, authenticated requests, request
+pacing, queue state, and logs. No new OAuth grant or copied credentials are needed.
+The Google cookie must cover My Activity; YTM uses the configured YouTube cookie.
+
+The initial Google collection walks the account's YouTube activity and selects
+explicit Music listens. It can take time for large accounts. Completed baselines
+allow subsequent updates to stop at the previous collection's start time. A
+cancelled or failed initial collection retains its saved listens and can safely
+be retried. `max_activity_pages` (default 10000) and `max_feed_pages` (100) bound
+collection. Reaching a limit does not claim a complete history. Data deleted from
+Google is not automatically deleted from this local history.
+
+Configuration and SQLite data live outside the package under `plugin-data/music/`
+by default. They are personal runtime data. Disabling or removing the plugin hides
+the Music page and preserves its data. Database schema 1 supports fresh creation
+and repeat initialization; future changes require explicit migrations.
+
+## Verification
+
+Run with the host virtual environment:
+
+```powershell
+..\'YT Library'\.venv\Scripts\python.exe -m unittest discover -s tests -v
+..\'YT Library'\.venv\Scripts\python.exe -m ruff check .
+```

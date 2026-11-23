@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "yt-music"
+version = "0.1.0"
+description = "Optional YouTube Music listening history plugin for YT Library"
+requires-python = ">=3.11"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+readme = "README.md"
+
+[project.entry-points."yt_library.plugins"]
+music = "yt_music.plugin:create_plugin"
+
+[tool.setuptools.packages.find]
+include = ["yt_music*"]
+
+[tool.setuptools.package-data]
+yt_music = ["schema.sql", "browser.js", "browser.css", "ytl-plugin.json"]
+
+[tool.ruff.lint]
+select = ["E9", "F"]

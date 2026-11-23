@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "id": "music",
+  "plugin_api_version": 2,
+  "browser_api_version": 2,
+  "required_host_features": [
+    "youtube_browse_session_v1",
+    "my_activity_watch_pages_v1",
+    "my_activity_session_v1",
+    "browser_collections_v1",
+    "browser_collection_sections_v1",
+    "browser_collection_headers_v1",
+    "browser_worker_actions_v1"
+  ],
+  "config_template": {}
+}
