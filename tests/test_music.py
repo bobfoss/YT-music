@@ -84,19 +84,22 @@ class MusicTests(unittest.TestCase):
         self.plugin = YTMusicPlugin()
         self.plugin.start(self.context)
 
-    def test_search_descriptors_share_collection_filters_and_hydrate_selected_occurrences(self):
+    def test_search_groups_by_track_with_latest_listen_count_and_shared_filters(self):
         self.plugin.run_worker("history", {}, self.runtime)
         projection = self.plugin.standalone_search_result_descriptors("Song")
-        descriptors = projection["descriptors"]
-        self.assertEqual({row["history_event_id"] for row in descriptors}, {"one", "two"})
-        self.assertEqual({row["newest_at"] for row in descriptors},
-                         {"2026-11-22T08:15:00.123456Z", "2026-11-22T08:16:00Z"})
-        self.assertEqual(projection["filterCounts"]["reaction_none"], 2)
+        track, = projection["descriptors"]
+        self.assertEqual(track["history_event_id"], "two")
+        self.assertEqual(track["newest_at"], "2026-11-22T08:16:00Z")
+        self.assertEqual(track["play_count"], 2)
+        self.assertEqual(projection["filterCounts"]["reaction_none"], 1)
         excluded = self.plugin.standalone_search_result_descriptors("Song", filters={"reaction_none": False})
         self.assertEqual(excluded["descriptors"], [])
         self.assertEqual(excluded["filterCounts"], projection["filterCounts"])
         hydrated = self.plugin.hydrate_search_results(["activity:two"], "Song")
         self.assertEqual({key: row["event_id"] for key, row in hydrated.items()}, {"activity:two": "two"})
+        self.assertEqual(len(list(self.plugin.history_occurrences())), 2)
+        with connection(self.plugin.db_path) as conn:
+            self.assertEqual(search(conn, "Song", 10, 0, "newest")["total"], 2)
 
     def test_feed_descriptors_keep_unknown_times_and_reject_previous_feed_snapshots(self):
         self.activity.youtube_watch_pages.return_value = iter([])
@@ -109,6 +112,19 @@ class MusicTests(unittest.TestCase):
         self.assertEqual(self.plugin.hydrate_search_results([entry["id"]], "")[entry["id"]]["played_label"], "Last week")
         self.plugin.run_worker("history", {}, self.runtime)
         self.assertEqual(self.plugin.hydrate_search_results([entry["id"]], ""), {})
+
+    def test_grouped_feed_keeps_distinct_ids_and_preserves_latest_observation_for_text_match(self):
+        self.context.my_activity_session.side_effect = AuthError("expired")
+        self.context.youtube_browse_session.return_value.browse.return_value = page(
+            row(title="Current title"), row(title="Old title"), row(video_id="zyxwvutsrqp", title="Current title"),
+        )
+        self.plugin.run_worker("history", {}, self.runtime)
+        tracks = self.plugin.standalone_search_result_descriptors("Current title")["descriptors"]
+        self.assertEqual({r["video_id"]: r["play_count"] for r in tracks}, {"abcdefghijk": 2, "zyxwvutsrqp": 1})
+        track, = self.plugin.standalone_search_result_descriptors("Old title")["descriptors"]
+        self.assertEqual(track["title"], "Current title")
+        self.assertEqual(track["feed_ordinal"], 1)
+        self.assertIsNone(track["newest_at"])
 
     def test_exact_source_repeated_listens_idempotence_and_fallback_recovery(self):
         result = self.plugin.run_worker("history", {}, self.runtime)

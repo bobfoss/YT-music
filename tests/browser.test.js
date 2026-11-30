@@ -37,6 +37,8 @@ test('Music reuses shared cards, escapes source text and never invents a date', 
   assert.equal(artwork.children.length, 0); // No plugin-owned thumbnail DOM.
   const exact = plugin.search.renderResult({video_id: 'abcdefghijk', event_id: 'event', listened_at: '2026-11-22T00:00:00Z'}, host);
   assert.match(exact.options.watchDateHtml, /Listened local:2026-11-22T00:00:00Z/);
+  const track = plugin.search.renderResult({listened_at: '2026-11-22T00:00:00Z', play_count: 4}, host);
+  assert.match(track.options.watchDateHtml, /Last listened local:2026-11-22T00:00:00Z · 4 plays/);
 });
 
 test('collection forwards query, pagination and chronological order to its own API', async () => {

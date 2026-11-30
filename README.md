@@ -20,15 +20,18 @@ membership filters under the Music sidebar section. Home Search includes Music
 results, with a Music checkbox checked by default. Unchecking it hides Music
 occurrences and canonical cards identified by the host as Music-only history.
 The top-level choice persists in the Search URL, including across reloads.
-Newest interleaves exact listens with the rest of Search by timestamp. Undated
-backup entries follow dated results in the order supplied by the Music feed.
+Home Search groups saved listens by video ID, with the latest listen and total
+plays per track. Newest interleaves tracks by that latest listen. Undated backup
+tracks follow dated results in feed order. The Music page and History still show
+individual listens.
 They use current canonical library metadata through the host's read-only lookup;
 no account fetch is needed when toggling a filter. Membership means membership in
 any playlist stored in YTL. Tracks absent from YTL have unknown availability
 (unless the feed explicitly says unavailable), no known reaction, and no library
 playlist membership. Filters combine across groups and apply before pagination.
-Counts represent listening occurrences matching the text query, independently of
-filter selection. Choices persist across both pages in preferences and shareable URLs.
+Filter counts represent matching tracks in Search and individual listens on the
+Music page, independently of filter selection. Choices persist across both pages
+in preferences and shareable URLs.
 
 Music also contributes listens to the combined **History** page and daily heatmap.
 The host merges shared Google activity IDs and exact video/time overlaps once,

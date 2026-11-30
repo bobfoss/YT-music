@@ -32,6 +32,13 @@
   function renderResult(item, host) {
     const escape = host.ui.escapeHtml;
     const url = item.video_id ? `https://music.youtube.com/watch?v=${encodeURIComponent(item.video_id)}` : '';
+    const plays = Number(item.play_count);
+    const grouped = Number.isInteger(plays) && plays > 0;
+    const timing = item.listened_at
+      ? `${grouped ? 'Last listened' : 'Listened'} ${host.ui.formatTime(item.listened_at)}`
+      : item.played_label;
+    const summary = [timing, grouped ? `${plays.toLocaleString()} ${plays === 1 ? 'play' : 'plays'}` : '']
+      .filter(Boolean).join(' · ');
     const card = host.ui.createVideoCard({
       className: 'ytm-card', resultKind: 'Music', title: item.title,
       thumbnailUrl: item.thumbnail_url,
@@ -39,8 +46,7 @@
       channelHtml: escape(item.artists),
       details: [escape(item.album)], durationDetails: [escape(item.duration)],
       badges: item.unavailable ? [{label: 'Unavailable'}] : [],
-      watchDateHtml: `<div class="details video-watch-date">${escape(item.listened_at
-        ? `Listened ${host.ui.formatTime(item.listened_at)}` : item.played_label)}</div>`,
+      watchDateHtml: `<div class="details video-watch-date">${escape(summary)}</div>`,
     });
     card.dataset.musicEntry = item.event_id || String(item.position);
     return card;

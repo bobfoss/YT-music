@@ -98,7 +98,7 @@ def _music_dataset(source: str) -> str:
 
 def _filtered_music(
     conn: sqlite3.Connection, source: str, query: str, filters: dict[str, bool] | None,
-    library_videos: tuple[dict[str, Any], ...],
+    library_videos: tuple[dict[str, Any], ...], *, group_tracks: bool = False,
 ) -> tuple[str, str, list[str], dict[str, int]]:
     dataset = _music_dataset(source)
     conn.execute("DROP TABLE IF EXISTS temp.music_metadata")
@@ -115,6 +115,18 @@ def _filtered_music(
     for term in query.casefold().split():
         where.append("instr(casefold(title || ' ' || artists || ' ' || album), ?) > 0")
         args.append(term)
+    if group_tracks:
+        if re.fullmatch(r"[A-Za-z0-9_-]{11}", query):
+            where = [f"({' AND '.join(where)}) OR video_id = ?"]
+            args.append(query)
+        matches = " AND ".join(where) or "1"
+        dataset = f"""(SELECT music.*,
+            COUNT(*) OVER track AS play_count,
+            MAX(CASE WHEN {matches} THEN 1 ELSE 0 END) OVER track AS track_matches,
+            ROW_NUMBER() OVER (track ORDER BY rtrim(listened_at, 'Z') DESC, feed_ordinal, result_id) AS track_rank
+            FROM {dataset} music
+            WINDOW track AS (PARTITION BY video_id, CASE WHEN video_id='' THEN result_id END))"""
+        where = ["track_rank = 1", "track_matches = 1"]
     clause = " WHERE " + " AND ".join(where) if where else ""
     filter_counts = {key: 0 for key in FILTER_KEYS}
     for group in FILTER_GROUPS:
@@ -153,10 +165,10 @@ def search_descriptors(
     library_videos: tuple[dict[str, Any], ...],
 ) -> dict[str, Any]:
     source = setting(conn, "active_source") or "feed"
-    dataset, clause, args, counts = _filtered_music(conn, source, query, filters, library_videos)
+    dataset, clause, args, counts = _filtered_music(conn, source, query, filters, library_videos, group_tracks=True)
     event_id = "event_id" if source == "activity" else "NULL"
     rows = conn.execute(f"""SELECT result_id AS id, video_id, title, listened_at AS newest_at,
-        listened_at AS oldest_at, feed_ordinal, {event_id} AS history_event_id FROM {dataset}{clause}""", args)
+        listened_at AS oldest_at, feed_ordinal, play_count, {event_id} AS history_event_id FROM {dataset}{clause}""", args)
     return {"descriptors": [dict(row) for row in rows], "filterCounts": counts}
 
 
