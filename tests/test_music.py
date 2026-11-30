@@ -88,6 +88,7 @@ class MusicTests(unittest.TestCase):
         self.plugin.run_worker("history", {}, self.runtime)
         projection = self.plugin.standalone_search_result_descriptors("Song")
         descriptors = projection["descriptors"]
+        self.assertEqual({row["history_event_id"] for row in descriptors}, {"one", "two"})
         self.assertEqual({row["newest_at"] for row in descriptors},
                          {"2026-11-22T08:15:00.123456Z", "2026-11-22T08:16:00Z"})
         self.assertEqual(projection["filterCounts"]["reaction_none"], 2)
@@ -103,6 +104,7 @@ class MusicTests(unittest.TestCase):
         self.plugin.run_worker("history", {}, self.runtime)
         entry, = self.plugin.standalone_search_result_descriptors("")["descriptors"]
         self.assertIsNone(entry["newest_at"])
+        self.assertIsNone(entry["history_event_id"])
         self.assertEqual(entry["feed_ordinal"], 1)
         self.assertEqual(self.plugin.hydrate_search_results([entry["id"]], "")[entry["id"]]["played_label"], "Last week")
         self.plugin.run_worker("history", {}, self.runtime)

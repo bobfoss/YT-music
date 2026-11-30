@@ -154,8 +154,9 @@ def search_descriptors(
 ) -> dict[str, Any]:
     source = setting(conn, "active_source") or "feed"
     dataset, clause, args, counts = _filtered_music(conn, source, query, filters, library_videos)
+    event_id = "event_id" if source == "activity" else "NULL"
     rows = conn.execute(f"""SELECT result_id AS id, video_id, title, listened_at AS newest_at,
-        listened_at AS oldest_at, feed_ordinal FROM {dataset}{clause}""", args)
+        listened_at AS oldest_at, feed_ordinal, {event_id} AS history_event_id FROM {dataset}{clause}""", args)
     return {"descriptors": [dict(row) for row in rows], "filterCounts": counts}
 
 
