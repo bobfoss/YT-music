@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 import re
+import json
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -81,21 +82,25 @@ FILTER_GROUPS = {
 FILTER_KEYS = frozenset(f"{group}_{value}" for group, values in FILTER_GROUPS.items() for value in values)
 
 
-def search(conn: sqlite3.Connection, query: str, limit: int, offset: int, sort: str,
-           filters: dict[str, bool] | None = None,
-           library_videos: tuple[dict[str, Any], ...] = ()) -> dict[str, Any]:
-    source = setting(conn, "active_source") or "feed"
+def _music_dataset(source: str) -> str:
     if source == "activity":
-        dataset = """(SELECT e.event_id, e.video_id, e.listened_at,
+        return """(SELECT e.event_id, e.video_id, e.listened_at, 'activity:' || e.event_id AS result_id,
+            0 AS feed_ordinal,
             COALESCE(NULLIF(f.title,''), t.title) AS title, COALESCE(f.artists,'') AS artists,
             COALESCE(f.album,'') AS album, COALESCE(f.duration,'') AS duration,
             COALESCE(f.thumbnail_url,'') AS thumbnail_url, COALESCE(f.unavailable,0) AS unavailable
             FROM listening_events e JOIN tracks t ON t.video_id=e.video_id
             LEFT JOIN feed_entries f ON f.position=(SELECT MIN(position) FROM feed_entries WHERE video_id=e.video_id))"""
-        order = "listened_at ASC, event_id" if sort == "oldest" else "listened_at DESC, event_id"
-    else:
-        dataset = "feed_entries"
-        order = "position DESC" if sort == "oldest" else "position ASC"
+    return """(SELECT feed_entries.*, NULL AS listened_at, position + 1 AS feed_ordinal,
+        'feed:' || position || ':' || COALESCE((SELECT value FROM settings WHERE key='feed_checked_at'), '') AS result_id
+        FROM feed_entries)"""
+
+
+def _filtered_music(
+    conn: sqlite3.Connection, source: str, query: str, filters: dict[str, bool] | None,
+    library_videos: tuple[dict[str, Any], ...],
+) -> tuple[str, str, list[str], dict[str, int]]:
+    dataset = _music_dataset(source)
     conn.execute("DROP TABLE IF EXISTS temp.music_metadata")
     conn.execute("CREATE TEMP TABLE music_metadata(video_id TEXT PRIMARY KEY, availability TEXT, reaction TEXT, membership TEXT)")
     conn.executemany("INSERT INTO music_metadata VALUES (?,?,?,?)", (
@@ -121,6 +126,18 @@ def search(conn: sqlite3.Connection, query: str, limit: int, offset: int, sort: 
         where.append(f"{group} IN ({','.join('?' for _ in selected)})" if selected else "0")
         args.extend(selected)
     clause = " WHERE " + " AND ".join(where)
+    return dataset, clause, args, filter_counts
+
+
+def search(conn: sqlite3.Connection, query: str, limit: int, offset: int, sort: str,
+           filters: dict[str, bool] | None = None,
+           library_videos: tuple[dict[str, Any], ...] = ()) -> dict[str, Any]:
+    source = setting(conn, "active_source") or "feed"
+    dataset, clause, args, filter_counts = _filtered_music(conn, source, query, filters, library_videos)
+    if source == "activity":
+        order = "listened_at ASC, event_id" if sort == "oldest" else "listened_at DESC, event_id"
+    else:
+        order = "position DESC" if sort == "oldest" else "position ASC"
     total = conn.execute(f"SELECT COUNT(*) FROM {dataset}" + clause, args).fetchone()[0]
     catalog_total = conn.execute(f"SELECT COUNT(*) FROM {dataset}").fetchone()[0]
     offset = min(offset, max(0, (total - 1) // limit * limit))
@@ -129,3 +146,26 @@ def search(conn: sqlite3.Connection, query: str, limit: int, offset: int, sort: 
             "filterCounts": filter_counts, "source": source, "checkedAt": setting(conn, source + "_checked_at"), "lastAttempt": setting(conn, "last_attempt"),
             "historyComplete": setting(conn, "activity_complete") == "1", "syncing": setting(conn, "syncing") == "1",
             "error": setting(conn, "last_error")}
+
+
+def search_descriptors(
+    conn: sqlite3.Connection, query: str, filters: dict[str, bool] | None,
+    library_videos: tuple[dict[str, Any], ...],
+) -> dict[str, Any]:
+    source = setting(conn, "active_source") or "feed"
+    dataset, clause, args, counts = _filtered_music(conn, source, query, filters, library_videos)
+    rows = conn.execute(f"""SELECT result_id AS id, video_id, title, listened_at AS newest_at,
+        listened_at AS oldest_at, feed_ordinal FROM {dataset}{clause}""", args)
+    return {"descriptors": [dict(row) for row in rows], "filterCounts": counts}
+
+
+def hydrate_search_results(conn: sqlite3.Connection, ids: list[str]) -> dict[str, Any]:
+    items = {}
+    for source in ("activity", "feed"):
+        source_ids = [identity for identity in ids if identity.startswith(source + ":")]
+        if not source_ids:
+            continue
+        rows = conn.execute(f"SELECT * FROM {_music_dataset(source)} WHERE result_id IN (SELECT value FROM json_each(?))",
+                            (json.dumps(source_ids),))
+        items.update((row["result_id"], dict(row)) for row in rows)
+    return items

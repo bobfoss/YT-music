@@ -84,6 +84,30 @@ class MusicTests(unittest.TestCase):
         self.plugin = YTMusicPlugin()
         self.plugin.start(self.context)
 
+    def test_search_descriptors_share_collection_filters_and_hydrate_selected_occurrences(self):
+        self.plugin.run_worker("history", {}, self.runtime)
+        projection = self.plugin.standalone_search_result_descriptors("Song")
+        descriptors = projection["descriptors"]
+        self.assertEqual({row["newest_at"] for row in descriptors},
+                         {"2026-11-22T08:15:00.123456Z", "2026-11-22T08:16:00Z"})
+        self.assertEqual(projection["filterCounts"]["reaction_none"], 2)
+        excluded = self.plugin.standalone_search_result_descriptors("Song", filters={"reaction_none": False})
+        self.assertEqual(excluded["descriptors"], [])
+        self.assertEqual(excluded["filterCounts"], projection["filterCounts"])
+        hydrated = self.plugin.hydrate_search_results(["activity:two"], "Song")
+        self.assertEqual({key: row["event_id"] for key, row in hydrated.items()}, {"activity:two": "two"})
+
+    def test_feed_descriptors_keep_unknown_times_and_reject_previous_feed_snapshots(self):
+        self.activity.youtube_watch_pages.return_value = iter([])
+        self.context.my_activity_session.side_effect = AuthError("expired")
+        self.plugin.run_worker("history", {}, self.runtime)
+        entry, = self.plugin.standalone_search_result_descriptors("")["descriptors"]
+        self.assertIsNone(entry["newest_at"])
+        self.assertEqual(entry["feed_ordinal"], 1)
+        self.assertEqual(self.plugin.hydrate_search_results([entry["id"]], "")[entry["id"]]["played_label"], "Last week")
+        self.plugin.run_worker("history", {}, self.runtime)
+        self.assertEqual(self.plugin.hydrate_search_results([entry["id"]], ""), {})
+
     def test_exact_source_repeated_listens_idempotence_and_fallback_recovery(self):
         result = self.plugin.run_worker("history", {}, self.runtime)
         self.assertEqual(result["found"], 2)

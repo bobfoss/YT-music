@@ -20,6 +20,8 @@ membership filters under the Music sidebar section. Home Search includes Music
 results, with a Music checkbox checked by default. Unchecking it hides Music
 occurrences and canonical cards identified by the host as Music-only history.
 The top-level choice persists in the Search URL, including across reloads.
+Newest interleaves exact listens with the rest of Search by timestamp. Undated
+backup entries follow dated results in the order supplied by the Music feed.
 They use current canonical library metadata through the host's read-only lookup;
 no account fetch is needed when toggling a filter. Membership means membership in
 any playlist stored in YTL. Tracks absent from YTL have unknown availability

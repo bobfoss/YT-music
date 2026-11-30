@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 from . import __version__
 from .acquisition import CaptureStopped, capture_feed
+from . import database
 from .database import FILTER_KEYS, connection, initialize, search, set_setting, setting, store_feed, store_listens, utc_now
 
 
@@ -22,7 +24,9 @@ class YTMusicPlugin:
                               "browser_collection_headers_v1", "library_video_lookup_v1",
                               "library_video_filter_metadata_v1", "plugin_search_filters_v1",
                               "browser_collection_filter_groups_v1", "history_occurrences_v1",
-                              "browser_result_filter_groups_v1", "browser_video_card_artwork_v1"}
+                              "browser_result_filter_groups_v1", "browser_video_card_artwork_v1",
+                              "standalone_search_cards_v1"}
+    search_filter_keys = FILTER_KEYS
     capabilities = {"music_history", "worker_processes"}
     browser_collection = {"label": "Music", "section": "Music"}
     browser_assets = ({"path": "browser.js", "type": "script"}, {"path": "browser.css", "type": "style"})
@@ -152,6 +156,19 @@ class YTMusicPlugin:
                     yield {**dict(row), "id": f"feed:{row['position']}", "channel": row["artists"],
                            "label": "Music", "action": "Listened", "url": f"https://music.youtube.com/watch?v={row['video_id']}"}
 
+    def _library_metadata(self, conn: sqlite3.Connection) -> tuple[dict[str, Any], ...]:
+        video_ids = [row[0] for row in conn.execute(
+            "SELECT video_id FROM tracks UNION SELECT video_id FROM feed_entries WHERE video_id<>''")]
+        return tuple(self.context.library_videos(video_ids))
+
+    def standalone_search_result_descriptors(self, query: str, *, filters: dict[str, bool] | None = None) -> dict[str, Any]:
+        with connection(self.db_path) as conn:
+            return database.search_descriptors(conn, query[:2000], filters, self._library_metadata(conn))
+
+    def hydrate_search_results(self, ids: list[str], query: str, *, filters: dict[str, bool] | None = None) -> dict[str, Any]:
+        with connection(self.db_path) as conn:
+            return database.hydrate_search_results(conn, ids)
+
     def handle_api(self, method: str, path: str, query: dict[str, list[str]]) -> tuple[int, dict[str, Any]] | None:
         if method != "GET":
             return None
@@ -176,10 +193,7 @@ class YTMusicPlugin:
         except (ValueError, TypeError):
             return 400, {"error": "Invalid Music filters"}
         with connection(self.db_path) as conn:
-            video_ids = [row[0] for row in conn.execute(
-                "SELECT video_id FROM tracks UNION SELECT video_id FROM feed_entries WHERE video_id<>''")]
-            metadata = tuple(self.context.library_videos(video_ids))
-            return 200, search(conn, value("q")[:2000], limit, offset, sort, filters, metadata)
+            return 200, search(conn, value("q")[:2000], limit, offset, sort, filters, self._library_metadata(conn))
 
     def handle_browser_asset(self, path: str) -> tuple[str, bytes]:
         if path not in {"browser.js", "browser.css"}:

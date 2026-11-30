@@ -71,7 +71,7 @@
     },
     search: {
       capability: 'music_history', label: 'Music', filters,
-      fetch: fetchMusic, fetchEmptyQuery: true, defaultEnabled: true,
+      serverCollectionResults: true, fetchEmptyQuery: true, defaultEnabled: true,
       catalogCount: status => Number(status?.pluginStatus?.total || 0),
       renderResult,
     },

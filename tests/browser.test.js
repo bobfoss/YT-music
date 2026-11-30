@@ -48,18 +48,11 @@ test('collection forwards query, pagination and chronological order to its own A
   assert.deepEqual({...args[1]}, {q: 'song', limit: 50, offset: 100, sort: 'oldest', filters: '{}'});
 });
 
-test('home Search exposes Music results and uses the same filters as the collection', async () => {
-  const {plugin, host} = setup();
+test('home Search registers Music for server ordering, including blank queries', () => {
+  const {plugin} = setup();
   assert.equal(plugin.search.fetchEmptyQuery, true);
   assert.equal(plugin.search.defaultEnabled, true);
-  assert.equal(plugin.search.fetch, plugin.collection.fetch);
-  let params;
-  host.requestJson = async (_path, value) => { params = value; return {total: 4}; };
-  const filters = {availability_public: false, reaction_liked: false, membership_member: false};
-  assert.equal((await plugin.search.fetch({query: '', limit: 10, offset: 5, sort: 'relevance', filters}, host)).total, 4);
-  assert.deepEqual(JSON.parse(params.filters), filters);
-  assert.equal(params.sort, 'newest');
-  assert.equal(params.offset, 5);
+  assert.equal(plugin.search.serverCollectionResults, true);
 });
 
 test('Music header is read-only and directs initial collection to Advanced Admin', () => {
