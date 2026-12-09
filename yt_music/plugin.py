@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
@@ -25,10 +26,10 @@ class YTMusicPlugin:
                               "library_video_filter_metadata_v1", "plugin_search_filters_v1",
                               "browser_collection_filter_groups_v1", "history_occurrences_v1",
                               "browser_result_filter_groups_v1", "browser_video_card_artwork_v1",
-                              "standalone_search_cards_v1"}
+                              "standalone_search_cards_v1", "browser_collection_item_details_v1"}
     search_filter_keys = FILTER_KEYS
     capabilities = {"music_history", "worker_processes"}
-    browser_collection = {"label": "Music", "section": "Music"}
+    browser_collection = {"label": "Music", "section": "Music", "item_details": True}
     browser_assets = ({"path": "browser.js", "type": "script"}, {"path": "browser.css", "type": "style"})
 
     def start(self, context: Any) -> None:
@@ -154,7 +155,8 @@ class YTMusicPlugin:
             else:
                 for row in conn.execute("SELECT * FROM feed_entries ORDER BY position"):
                     yield {**dict(row), "id": f"feed:{row['position']}", "channel": row["artists"],
-                           "label": "Music", "action": "Listened", "url": f"https://music.youtube.com/watch?v={row['video_id']}"}
+                           "label": "Music", "action": "Listened",
+                           "url": f"https://music.youtube.com/watch?v={row['video_id']}" if row["video_id"] else ""}
 
     def _library_metadata(self, conn: sqlite3.Connection) -> tuple[dict[str, Any], ...]:
         video_ids = [row[0] for row in conn.execute(
@@ -174,6 +176,13 @@ class YTMusicPlugin:
             return None
         if path == "status":
             return 200, self.status()
+        if path.startswith("items/"):
+            video_id = path.removeprefix("items/")
+            if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
+                return 404, {"error": "Music item not found."}
+            with connection(self.db_path) as conn:
+                item = database.track_detail(conn, video_id)
+            return (200, item) if item else (404, {"error": "Music item not found."})
         if path != "collection":
             return None
         value = lambda key, default="": str((query.get(key) or [default])[0])

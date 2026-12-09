@@ -84,6 +84,25 @@ class MusicTests(unittest.TestCase):
         self.plugin = YTMusicPlugin()
         self.plugin.start(self.context)
 
+    def test_item_detail_shows_saved_listen_summary_and_coarse_feed_fallback(self):
+        self.plugin.run_worker("history", {}, self.runtime)
+        status, item = self.plugin.handle_api("GET", "items/abcdefghijk", {})
+        self.assertEqual(status, 200)
+        self.assertEqual(item["source"], "activity")
+        self.assertEqual(item["play_count"], 2)
+        self.assertEqual(item["listened_at"], "2026-11-22T08:16:00Z")
+        self.assertEqual(len(item["listen_times"]), 2)
+        self.context.my_activity_session.side_effect = AuthError("cookie expired")
+        self.plugin.run_worker("history", {}, self.runtime)
+        status, item = self.plugin.handle_api("GET", "items/abcdefghijk", {})
+        self.assertEqual(status, 200)
+        self.assertEqual(item["source"], "feed")
+        self.assertEqual(item["played_label"], "Last week")
+        self.assertIsNone(item["listened_at"])
+        self.assertEqual(item["listen_times"], [])
+        for item_id in ("missing0000", "wrong"):
+            self.assertEqual(self.plugin.handle_api("GET", f"items/{item_id}", {})[0], 404)
+
     def test_search_groups_by_track_with_latest_listen_count_and_shared_filters(self):
         self.plugin.run_worker("history", {}, self.runtime)
         projection = self.plugin.standalone_search_result_descriptors("Song")

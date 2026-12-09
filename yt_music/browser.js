@@ -8,6 +8,8 @@
     node.textContent = text;
     return node;
   };
+  const externalLabel = 'YouTube Music';
+  const musicUrl = videoId => videoId ? `https://music.youtube.com/watch?v=${encodeURIComponent(videoId)}` : '';
 
   function renderHeader(payload, host) {
     const header = element('div', 'ytm-header');
@@ -31,7 +33,6 @@
 
   function renderResult(item, host) {
     const escape = host.ui.escapeHtml;
-    const url = item.video_id ? `https://music.youtube.com/watch?v=${encodeURIComponent(item.video_id)}` : '';
     const plays = Number(item.play_count);
     const grouped = Number.isInteger(plays) && plays > 0;
     const timing = item.listened_at
@@ -42,7 +43,8 @@
     const card = host.ui.createVideoCard({
       className: 'ytm-card', resultKind: 'Music', title: item.title,
       thumbnailUrl: item.thumbnail_url,
-      titleHref: url, titleTarget: '_blank',
+      localUrl: host.ui.localCollectionItemHref(item.video_id),
+      externalUrl: musicUrl(item.video_id), externalLabel, detailLabel: 'music',
       channelHtml: escape(item.artists),
       details: [escape(item.album)], durationDetails: [escape(item.duration)],
       badges: item.unavailable ? [{label: 'Unavailable'}] : [],
@@ -50,6 +52,35 @@
     });
     card.dataset.musicEntry = item.event_id || String(item.position);
     return card;
+  }
+
+  async function fetchItemDetail(videoId, host) {
+    const [item, canonical] = await Promise.all([
+      host.requestJson(`items/${encodeURIComponent(videoId)}`),
+      /^[A-Za-z0-9_-]{11}$/.test(videoId) ? host.libraryVideoDetail(videoId) : null,
+    ]);
+    return { ...item, title: canonical?.metadata_title || item.title, canonical };
+  }
+
+  function renderItemDetail(item, host) {
+    const canonical = item.canonical || {};
+    const article = host.ui.createVideoDetailCard({
+      ...canonical,
+      video_id: item.video_id,
+      metadata_title: item.title,
+      metadata_channel: canonical.metadata_channel || item.artists,
+      metadata_duration: canonical.metadata_duration || item.duration,
+      album: item.album,
+      provider_thumbnail_url: item.thumbnail_url,
+      availability_category: canonical.availability_category || (item.unavailable ? 'unavailable' : 'unknown'),
+      played_label: item.played_label,
+      provider_label: 'Music', provider_action: 'Listened',
+      watch_count: item.play_count,
+      latest_watch_at: item.listened_at,
+      watch_dates: (item.listen_times || []).map(host.ui.dateKey).filter(Boolean),
+      watch_progress_percent: 0, watch_resume_seconds: 0,
+    }, { externalUrl: musicUrl(item.video_id), externalLabel });
+    return article;
   }
 
   const filterGroups = {
@@ -74,6 +105,7 @@
     collection: {
       sorts: ['newest', 'oldest'], renderHeader,
       fetch: fetchMusic,
+      itemDetail: { fetch: fetchItemDetail, render: renderItemDetail, externalLabel },
     },
     search: {
       capability: 'music_history', label: 'Music', filters,

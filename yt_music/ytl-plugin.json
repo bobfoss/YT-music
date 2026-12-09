@@ -8,6 +8,7 @@
     "my_activity_watch_pages_v1",
     "my_activity_session_v1",
     "browser_collections_v1",
+    "browser_collection_item_details_v1",
     "browser_collection_sections_v1",
     "browser_collection_headers_v1",
     "library_video_lookup_v1",

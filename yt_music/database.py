@@ -172,6 +172,22 @@ def search_descriptors(
     return {"descriptors": [dict(row) for row in rows], "filterCounts": counts}
 
 
+def track_detail(conn: sqlite3.Connection, video_id: str) -> dict[str, Any] | None:
+    preferred = setting(conn, "active_source") or "feed"
+    for source in (preferred, "activity" if preferred == "feed" else "feed"):
+        order = "rtrim(listened_at, 'Z') DESC, event_id" if source == "activity" else "position"
+        row = conn.execute(
+            f"SELECT *, COUNT(*) OVER () AS play_count FROM {_music_dataset(source)} WHERE video_id=? ORDER BY {order} LIMIT 1",
+            (video_id,),
+        ).fetchone()
+        if row:
+            listens = [value[0] for value in conn.execute(
+                "SELECT listened_at FROM listening_events WHERE video_id=? ORDER BY listened_at", (video_id,),
+            )] if source == "activity" else []
+            return {**dict(row), "source": source, "listen_times": listens}
+    return None
+
+
 def hydrate_search_results(conn: sqlite3.Connection, ids: list[str]) -> dict[str, Any]:
     items = {}
     for source in ("activity", "feed"):

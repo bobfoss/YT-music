@@ -2,6 +2,9 @@
 
 Optional YouTube Music listening history for YT Library. Adds **Music → Music**
 at `/music`, with search, chronological sorting, pagination and shared card layouts.
+Track titles and thumbnails in the library open a local Music detail page at
+`/music/<video-id>`. It uses saved listening history and available library metadata.
+The detail title and external link icon open the track in YouTube Music.
 
 The page prefers exact Google My Activity records whose source URL identifies
 `music.youtube.com`. Ordinary YouTube watches are not classified by title, artist

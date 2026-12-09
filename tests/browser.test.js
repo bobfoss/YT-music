@@ -18,6 +18,7 @@ function setup() {
     setTimeout: callback => { callback(); }};
   vm.runInNewContext(fs.readFileSync('yt_music/browser.js', 'utf8'), context);
   const host = {ui: {formatTime: value => `local:${value}`, escapeHtml: value => String(value || '').replaceAll('<', '&lt;'),
+    localCollectionItemHref: id => id ? `/music/${id}` : '', dateKey: value => value.slice(0, 10),
     createVideoCard: options => Object.assign(new Element('article'), {options})}};
   return {plugin, host};
 }
@@ -28,7 +29,9 @@ test('Music reuses shared cards, escapes source text and never invents a date', 
     album: '<album>', played_label: 'Last week', position: 2, thumbnail_url: 'javascript:bad'}, host);
   assert.equal(coarse.options.title, '<title>'); // Shared card owns title escaping.
   assert.equal(coarse.options.channelHtml, '&lt;artist>');
-  assert.equal(coarse.options.titleHref, 'https://music.youtube.com/watch?v=abcdefghijk');
+  assert.equal(coarse.options.localUrl, '/music/abcdefghijk');
+  assert.equal(coarse.options.externalUrl, 'https://music.youtube.com/watch?v=abcdefghijk');
+  assert.equal(coarse.options.externalLabel, 'YouTube Music');
   assert.match(coarse.options.watchDateHtml, /Last week/);
   assert.equal(coarse.children.length, 0);
   assert.equal(coarse.options.thumbnailUrl, 'javascript:bad'); // Shared host validates artwork URLs.
@@ -39,6 +42,31 @@ test('Music reuses shared cards, escapes source text and never invents a date', 
   assert.match(exact.options.watchDateHtml, /Listened local:2026-11-22T00:00:00Z/);
   const track = plugin.search.renderResult({listened_at: '2026-11-22T00:00:00Z', play_count: 4}, host);
   assert.match(track.options.watchDateHtml, /Last listened local:2026-11-22T00:00:00Z · 4 plays/);
+});
+
+test('Music details reuse library metadata and render their own listens and outbound destination', async () => {
+  const {plugin, host} = setup();
+  const id = 'abcdefghijk';
+  host.requestJson = async path => {
+    assert.equal(path, `items/${id}`);
+    return {video_id: id, title: 'Feed title', artists: 'Artist', album: 'Album', play_count: 2,
+      listened_at: '2026-11-22T00:00:00Z', listen_times: ['2026-11-22T00:00:00Z'], thumbnail_url: 'https://example.test/art'};
+  };
+  host.libraryVideoDetail = async videoId => {
+    assert.equal(videoId, id);
+    return {metadata_title: 'Canonical title', metadata_description: 'Description', watch_count: 29, watch_progress_percent: 100};
+  };
+  host.ui.createVideoDetailCard = (video, options) => ({video, options});
+  const detail = plugin.collection.itemDetail;
+  const {video, options} = detail.render(await detail.fetch(id, host), host);
+  assert.equal(video.metadata_title, 'Canonical title');
+  assert.equal(video.metadata_description, 'Description');
+  assert.equal(video.metadata_channel, 'Artist');
+  assert.equal(video.watch_count, 2);
+  assert.equal(video.watch_progress_percent, 0);
+  assert.equal(video.provider_action, 'Listened');
+  assert.deepEqual([...video.watch_dates], ['2026-11-22']);
+  assert.equal(options.externalUrl, `https://music.youtube.com/watch?v=${id}`);
 });
 
 test('collection forwards query, pagination and chronological order to its own API', async () => {
