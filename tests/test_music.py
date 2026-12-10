@@ -92,6 +92,8 @@ class MusicTests(unittest.TestCase):
         self.assertEqual(item["play_count"], 2)
         self.assertEqual(item["listened_at"], "2026-11-22T08:16:00Z")
         self.assertEqual(len(item["listen_times"]), 2)
+        projected, = self.plugin.project_videos(frozenset({"abcdefghijk", "missing0000"}))
+        self.assertEqual(projected, {"video_id": "abcdefghijk", "title": item["title"]})
         self.context.my_activity_session.side_effect = AuthError("cookie expired")
         self.plugin.run_worker("history", {}, self.runtime)
         status, item = self.plugin.handle_api("GET", "items/abcdefghijk", {})

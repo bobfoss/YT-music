@@ -41,14 +41,18 @@
     const summary = [timing, grouped ? `${plays.toLocaleString()} ${plays === 1 ? 'play' : 'plays'}` : '']
       .filter(Boolean).join(' · ');
     const card = host.ui.createVideoCard({
-      className: 'ytm-card', resultKind: 'Music', title: item.title,
+      className: 'ytm-card', resultKind: 'Music', title: item.title, videoId: item.video_id,
       thumbnailUrl: item.thumbnail_url,
+      thumbnailPlaceholder: true,
       localUrl: host.ui.localCollectionItemHref(item.video_id),
       externalUrl: musicUrl(item.video_id), externalLabel, detailLabel: 'music',
       channelHtml: escape(item.artists),
-      details: [escape(item.album)], durationDetails: [escape(item.duration)],
+      details: [escape(item.album)], durationDetails: [item.duration ? `<span>Duration ${escape(item.duration)}</span>` : ''],
       badges: item.unavailable ? [{label: 'Unavailable'}] : [],
-      watchDateHtml: `<div class="details video-watch-date">${escape(summary)}</div>`,
+      watchedHtml: host.ui.watchedLineHtml?.(
+        {watch_count: grouped ? plays : 0}, {action: 'Listened', noun: 'play', plural: 'plays'}, timing,
+      ),
+      watchDateHtml: host.ui.watchedLineHtml ? '' : `<div class="details video-watch-date">${escape(summary)}</div>`,
     });
     card.dataset.musicEntry = item.event_id || String(item.position);
     return card;

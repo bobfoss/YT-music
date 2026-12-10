@@ -171,6 +171,20 @@ class YTMusicPlugin:
         with connection(self.db_path) as conn:
             return database.hydrate_search_results(conn, ids)
 
+    def project_videos(self, video_ids: frozenset[str]) -> Iterator[dict[str, Any]]:
+        # A track known only to Music can still open a playable detail panel.
+        with connection(self.db_path) as conn:
+            rows = conn.execute("""SELECT requested.value AS video_id,
+                COALESCE(NULLIF(track.title,''), feed.title,'') AS title
+                FROM json_each(?) requested
+                LEFT JOIN tracks track ON track.video_id=requested.value
+                LEFT JOIN feed_entries feed ON feed.position=(
+                    SELECT MIN(position) FROM feed_entries WHERE video_id=requested.value
+                )
+                WHERE track.video_id IS NOT NULL OR feed.video_id IS NOT NULL""",
+                (json.dumps(sorted(video_ids)),))
+            yield from map(dict, rows)
+
     def handle_api(self, method: str, path: str, query: dict[str, list[str]]) -> tuple[int, dict[str, Any]] | None:
         if method != "GET":
             return None
