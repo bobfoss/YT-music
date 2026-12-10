@@ -98,8 +98,8 @@ def _music_dataset(source: str) -> str:
 
 def _filtered_music(
     conn: sqlite3.Connection, source: str, query: str, filters: dict[str, bool] | None,
-    library_videos: tuple[dict[str, Any], ...], *, group_tracks: bool = False,
-) -> tuple[str, str, list[str], dict[str, int]]:
+    library_videos: tuple[dict[str, Any], ...],
+) -> tuple[str, str, list[str], dict[str, int], int]:
     dataset = _music_dataset(source)
     conn.execute("DROP TABLE IF EXISTS temp.music_metadata")
     conn.execute("CREATE TEMP TABLE music_metadata(video_id TEXT PRIMARY KEY, availability TEXT, reaction TEXT, membership TEXT)")
@@ -115,43 +115,46 @@ def _filtered_music(
     for term in query.casefold().split():
         where.append("instr(casefold(title || ' ' || artists || ' ' || album), ?) > 0")
         args.append(term)
-    if group_tracks:
-        if re.fullmatch(r"[A-Za-z0-9_-]{11}", query):
-            where = [f"({' AND '.join(where)}) OR video_id = ?"]
-            args.append(query)
-        matches = " AND ".join(where) or "1"
-        dataset = f"""(SELECT music.*,
-            COUNT(*) OVER track AS play_count,
-            MAX(CASE WHEN {matches} THEN 1 ELSE 0 END) OVER track AS track_matches,
-            ROW_NUMBER() OVER (track ORDER BY rtrim(listened_at, 'Z') DESC, feed_ordinal, result_id) AS track_rank
-            FROM {dataset} music
-            WINDOW track AS (PARTITION BY video_id, CASE WHEN video_id='' THEN result_id END))"""
-        where = ["track_rank = 1", "track_matches = 1"]
-    clause = " WHERE " + " AND ".join(where) if where else ""
-    filter_counts = {key: 0 for key in FILTER_KEYS}
-    for group in FILTER_GROUPS:
-        for row in conn.execute(f"SELECT {group}, COUNT(*) FROM {dataset}{clause} GROUP BY {group}", args):
-            filter_counts[f"{group}_{row[0]}"] = row[1]
+    if re.fullmatch(r"[A-Za-z0-9_-]{11}", query):
+        where = [f"({' AND '.join(where)}) OR video_id = ?"]
+        args.append(query)
+    matches = " AND ".join(where) or "1"
+    dataset = f"""(SELECT music.*,
+        COUNT(*) OVER track AS play_count,
+        MAX(CASE WHEN {matches} THEN 1 ELSE 0 END) OVER track AS track_matches,
+        ROW_NUMBER() OVER (track ORDER BY rtrim(listened_at, 'Z') DESC, feed_ordinal, result_id) AS track_rank
+        FROM {dataset} music
+        WINDOW track AS (PARTITION BY video_id, CASE WHEN video_id='' THEN result_id END))"""
+    facet_columns = [
+        f"COUNT(*) FILTER (WHERE track_matches = 1 AND {group} = '{value}') AS {group}_{value}"
+        for group, values in FILTER_GROUPS.items() for value in values
+    ]
+    filter_counts = dict(conn.execute(
+        f"SELECT COUNT(*) AS catalog_total, {', '.join(facet_columns)} FROM {dataset} WHERE track_rank = 1",
+        args,
+    ).fetchone())
+    catalog_total = filter_counts.pop("catalog_total")
+    where = ["track_rank = 1", "track_matches = 1"]
     filters = filters or {}
     for group, values in FILTER_GROUPS.items():
         selected = [value for value in values if filters.get(f"{group}_{value}", True)]
         where.append(f"{group} IN ({','.join('?' for _ in selected)})" if selected else "0")
         args.extend(selected)
     clause = " WHERE " + " AND ".join(where)
-    return dataset, clause, args, filter_counts
+    return dataset, clause, args, filter_counts, catalog_total
 
 
 def search(conn: sqlite3.Connection, query: str, limit: int, offset: int, sort: str,
            filters: dict[str, bool] | None = None,
            library_videos: tuple[dict[str, Any], ...] = ()) -> dict[str, Any]:
     source = setting(conn, "active_source") or "feed"
-    dataset, clause, args, filter_counts = _filtered_music(conn, source, query, filters, library_videos)
+    dataset, clause, args, filter_counts, catalog_total = _filtered_music(conn, source, query, filters, library_videos)
     if source == "activity":
-        order = "listened_at ASC, event_id" if sort == "oldest" else "listened_at DESC, event_id"
+        direction = "ASC" if sort == "oldest" else "DESC"
+        order = f"rtrim(listened_at, 'Z') {direction}, event_id"
     else:
         order = "position DESC" if sort == "oldest" else "position ASC"
     total = conn.execute(f"SELECT COUNT(*) FROM {dataset}" + clause, args).fetchone()[0]
-    catalog_total = conn.execute(f"SELECT COUNT(*) FROM {dataset}").fetchone()[0]
     offset = min(offset, max(0, (total - 1) // limit * limit))
     rows = conn.execute(f"SELECT * FROM {dataset}{clause} ORDER BY {order} LIMIT ? OFFSET ?", [*args, limit, offset])
     return {"total": total, "catalogTotal": catalog_total, "limit": limit, "offset": offset, "results": [dict(row) for row in rows],
@@ -165,7 +168,7 @@ def search_descriptors(
     library_videos: tuple[dict[str, Any], ...],
 ) -> dict[str, Any]:
     source = setting(conn, "active_source") or "feed"
-    dataset, clause, args, counts = _filtered_music(conn, source, query, filters, library_videos, group_tracks=True)
+    dataset, clause, args, counts, _ = _filtered_music(conn, source, query, filters, library_videos)
     event_id = "event_id" if source == "activity" else "NULL"
     rows = conn.execute(f"""SELECT result_id AS id, video_id, title, listened_at AS newest_at,
         listened_at AS oldest_at, feed_ordinal, play_count, {event_id} AS history_event_id FROM {dataset}{clause}""", args)

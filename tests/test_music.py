@@ -117,8 +117,16 @@ class MusicTests(unittest.TestCase):
         hydrated = self.plugin.hydrate_search_results(["activity:two"], "Song")
         self.assertEqual({key: row["event_id"] for key, row in hydrated.items()}, {"activity:two": "two"})
         self.assertEqual(len(list(self.plugin.history_occurrences())), 2)
-        with connection(self.plugin.db_path) as conn:
-            self.assertEqual(search(conn, "Song", 10, 0, "newest")["total"], 2)
+        code, collection = self.plugin.handle_api("GET", "collection", {"q": ["Song"]})
+        self.assertEqual(code, 200)
+        self.assertEqual(collection["total"], 1)
+        self.assertEqual(collection["filterCounts"], projection["filterCounts"])
+        item, = collection["results"]
+        self.assertEqual(item["result_id"], track["id"])
+        self.assertEqual(item["listened_at"], track["newest_at"])
+        self.assertEqual(item["play_count"], track["play_count"])
+        self.assertEqual(self.plugin.status()["total"], 1)
+        self.assertEqual(self.plugin.status()["listens"], 2)
 
     def test_feed_descriptors_keep_unknown_times_and_reject_previous_feed_snapshots(self):
         self.activity.youtube_watch_pages.return_value = iter([])
@@ -136,6 +144,7 @@ class MusicTests(unittest.TestCase):
         self.context.my_activity_session.side_effect = AuthError("expired")
         self.context.youtube_browse_session.return_value.browse.return_value = page(
             row(title="Current title"), row(title="Old title"), row(video_id="zyxwvutsrqp", title="Current title"),
+            row(video_id="", title="Unavailable"), row(video_id="", title="Unavailable"),
         )
         self.plugin.run_worker("history", {}, self.runtime)
         tracks = self.plugin.standalone_search_result_descriptors("Current title")["descriptors"]
@@ -144,6 +153,16 @@ class MusicTests(unittest.TestCase):
         self.assertEqual(track["title"], "Current title")
         self.assertEqual(track["feed_ordinal"], 1)
         self.assertIsNone(track["newest_at"])
+        _, collection = self.plugin.handle_api("GET", "collection", {"q": ["Old title"]})
+        item, = collection["results"]
+        self.assertEqual(item["result_id"], track["id"])
+        self.assertEqual(item["play_count"], 2)
+        self.assertEqual(item["played_label"], "Last week")
+        self.assertIsNone(item["listened_at"])
+        self.assertEqual(collection["catalogTotal"], 4)
+        _, collection = self.plugin.handle_api("GET", "collection", {"sort": ["oldest"]})
+        self.assertEqual([item["position"] for item in collection["results"]], [4, 3, 2, 0])
+        self.assertEqual(len(list(self.plugin.history_occurrences())), 5)
 
     def test_exact_source_repeated_listens_idempotence_and_fallback_recovery(self):
         result = self.plugin.run_worker("history", {}, self.runtime)
@@ -200,17 +219,22 @@ class MusicTests(unittest.TestCase):
     def test_search_sort_unicode_pagination_and_invalid_input(self):
         self.plugin.run_worker("history", {}, self.runtime)
         with connection(self.plugin.db_path) as conn:
-            rows, _ = parse_feed_page(page(row(title="Beyoncé 100%_"), row(title="Beyoncé 100%_")))
+            other_id = "12345678901"
+            store_listens(conn, [{**event("other", "2026-11-22T08:16:00.500Z"), "video_id": other_id}])
+            rows, _ = parse_feed_page(page(row(title="Beyoncé 100%_"), row(other_id, title="Beyoncé 100%_")))
             store_feed(conn, rows)
             result = search(conn, "BEYONCÉ 100%_", 1, 0, "oldest")
             self.assertEqual(result["total"], 2)
-            self.assertEqual(result["results"][0]["event_id"], "one")
-            self.assertEqual(search(conn, "", 1, 99, "newest")["offset"], 1)
+            self.assertEqual(result["results"][0]["event_id"], "two")
+            self.assertEqual(search(conn, "", 1, 0, "newest")["results"][0]["event_id"], "other")
+            last_page = search(conn, "", 1, 99, "newest")
+            self.assertEqual(last_page["offset"], 1)
+            self.assertEqual(last_page["results"][0]["event_id"], "two")
         self.assertEqual(self.plugin.handle_api("GET", "collection", {"limit": ["invalid"]})[0], 400)
         self.assertEqual(self.plugin.handle_api("GET", "collection", {"sort": ["sql"]})[0], 400)
         self.assertIsNone(self.plugin.handle_api("POST", "collection", {}))
 
-    def test_filters_preserve_occurrences_counts_pagination_and_both_sources(self):
+    def test_collection_filters_count_tracks_in_both_sources(self):
         from yt_music.database import FILTER_GROUPS, set_setting
         self.plugin.run_worker("history", {}, self.runtime)
         with connection(self.plugin.db_path) as conn:
@@ -229,16 +253,17 @@ class MusicTests(unittest.TestCase):
             with connection(self.plugin.db_path) as conn:
                 set_setting(conn, "active_source", source)
             baseline = request()
-            self.assertEqual(baseline["total"], 3)
+            self.assertEqual(baseline["total"], 2)
             self.assertEqual(baseline["filterCounts"]["availability_unknown"], 1)
             for group, values in FILTER_GROUPS.items():
                 filters = {f"{group}_{value}": False for value in values}
                 self.assertEqual(request(filters)["total"], 0)
             for filters in ({"availability_unknown": False}, {"reaction_none": False}, {"membership_non_member": False}):
                 result = request(filters, limit=1, offset=99)
-                self.assertEqual(result["total"], 2)
-                self.assertEqual(result["offset"], 1)
-                self.assertEqual(result["catalogTotal"], 3)
+                self.assertEqual(result["total"], 1)
+                self.assertEqual(result["offset"], 0)
+                self.assertEqual(result["catalogTotal"], 2)
+                self.assertEqual(result["results"][0]["play_count"], 2)
                 self.assertEqual(result["filterCounts"], baseline["filterCounts"])
             self.assertEqual(request({"reaction_liked": False, "membership_non_member": False})["total"], 0)
             self.assertEqual(request(q="absent")["filterCounts"]["reaction_liked"], 0)

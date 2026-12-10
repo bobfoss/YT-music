@@ -8,8 +8,8 @@ The detail title and external link icon open the track in YouTube Music.
 
 The page prefers exact Google My Activity records whose source URL identifies
 `music.youtube.com`. Ordinary YouTube watches are not classified by title, artist
-or video category. Repeated listens remain separate occurrences; IDs make refreshes
-idempotent. No core history rows are inserted or removed.
+or video category. The plugin stores each listening occurrence, with stable IDs
+to make refreshes idempotent. No core history rows are inserted or removed.
 
 If Google authentication is unavailable, the page switches to the authenticated YouTube
 Music history feed. It displays the feed's date groups and ordering without
@@ -23,17 +23,17 @@ membership filters under the Music sidebar section. Home Search includes Music
 results, with a Music checkbox checked by default. Unchecking it hides Music
 occurrences and canonical cards identified by the host as Music-only history.
 The top-level choice persists in the Search URL, including across reloads.
-Home Search groups saved listens by video ID, with the latest listen and total
-plays per track. Newest interleaves tracks by that latest listen. Undated backup
-tracks follow dated results in feed order. The Music page and History still show
-individual listens.
-They use current canonical library metadata through the host's read-only lookup;
+Home Search and the Music page group saved listens by video ID, with the latest
+listen and total plays per track. Newest sorts by that latest listen. Undated
+backup tracks follow dated results in Search and keep their feed ordering on the
+Music page. History shows individual listens.
+The Music filters use current canonical library metadata through the host's read-only lookup;
 no account fetch is needed when toggling a filter. Membership means membership in
 any playlist stored in YTL. Tracks absent from YTL have unknown availability
 (unless the feed explicitly says unavailable), no known reaction, and no library
 playlist membership. Filters combine across groups and apply before pagination.
-Filter counts represent matching tracks in Search and individual listens on the
-Music page, independently of filter selection. Choices persist across both pages
+Filter counts represent matching tracks on both pages, independently of filter
+selection. Choices persist across both pages
 in preferences and shareable URLs.
 
 Music also contributes listens to the combined **History** page and daily heatmap.

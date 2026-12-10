@@ -26,13 +26,13 @@ function setup() {
 test('Music reuses shared cards, escapes source text and never invents a date', () => {
   const {plugin, host} = setup();
   const coarse = plugin.search.renderResult({video_id: 'abcdefghijk', title: '<title>', artists: '<artist>',
-    album: '<album>', played_label: 'Last week', position: 2, thumbnail_url: 'javascript:bad'}, host);
+    album: '<album>', played_label: 'Last week', play_count: 2, position: 2, thumbnail_url: 'javascript:bad'}, host);
   assert.equal(coarse.options.title, '<title>'); // Shared card owns title escaping.
   assert.equal(coarse.options.channelHtml, '&lt;artist>');
   assert.equal(coarse.options.localUrl, '/music/abcdefghijk');
   assert.equal(coarse.options.externalUrl, 'https://music.youtube.com/watch?v=abcdefghijk');
   assert.equal(coarse.options.externalLabel, 'YouTube Music');
-  assert.match(coarse.options.watchDateHtml, /Last week/);
+  assert.match(coarse.options.watchDateHtml, /Last week · 2 plays/);
   assert.equal(coarse.children.length, 0);
   assert.equal(coarse.options.thumbnailUrl, 'javascript:bad'); // Shared host validates artwork URLs.
   const artwork = plugin.search.renderResult({thumbnail_url: 'https://example.test/art.jpg'}, host);
