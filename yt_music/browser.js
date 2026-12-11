@@ -110,6 +110,7 @@
       availability_category: canonical.availability_category || (item.unavailable ? 'unavailable' : 'unknown'),
       played_label: item.played_label,
       provider_label: 'Music', provider_action: 'Listened',
+      track_activity: [],
       watch_count: item.play_count,
       latest_watch_at: item.listened_at,
       watch_dates: (item.listen_times || []).map(host.ui.dateKey).filter(Boolean),

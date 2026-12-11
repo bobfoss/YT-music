@@ -22,3 +22,4 @@ CREATE TABLE IF NOT EXISTS listening_events (
     listened_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS listening_events_time ON listening_events(listened_at DESC, event_id);
+CREATE INDEX IF NOT EXISTS listening_events_video ON listening_events(video_id);

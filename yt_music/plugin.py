@@ -141,6 +141,25 @@ class YTMusicPlugin:
                 set_setting(conn, "syncing", "0")
                 set_setting(conn, "last_attempt", utc_now())
 
+    def video_listen_occurrences(self, video_id: str) -> Iterator[dict[str, Any]]:
+        """Supply just the identities and times needed for one video detail card."""
+        if not video_id:
+            return
+        with connection(self.db_path) as conn:
+            rows = conn.execute("""
+                SELECT event_id AS id, event_id AS activity_id, video_id, listened_at AS watched_at
+                FROM listening_events WHERE video_id=? ORDER BY listened_at DESC, event_id
+            """, (video_id,))
+            if first := rows.fetchone():
+                yield dict(first)
+                yield from map(dict, rows)
+                return
+            for row in conn.execute("""
+                SELECT 'feed:' || position AS id, video_id, played_label
+                FROM feed_entries WHERE video_id=? ORDER BY position
+            """, (video_id,)):
+                yield dict(row)
+
     def history_occurrences(self) -> Iterator[dict[str, Any]]:
         with connection(self.db_path) as conn:
             if setting(conn, "active_source") == "activity" or conn.execute("SELECT 1 FROM listening_events LIMIT 1").fetchone():

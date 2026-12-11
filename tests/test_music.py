@@ -326,6 +326,24 @@ class MusicTests(unittest.TestCase):
                 self.assertEqual(result["filterCounts"][f"availability_{category}"], 1)
                 self.assertEqual(result["filterCounts"]["reaction_disliked"], 1)
 
+    def test_video_listens_prefer_saved_exact_events_then_feed_for_that_id(self):
+        feed, _ = parse_feed_page(page(row(), row("12345678901"), row("12345678901")))
+        with connection(self.plugin.db_path) as conn:
+            store_feed(conn, feed)
+            store_listens(conn, [event(), event("two"), {**event("other"), "video_id": "23456789012"}])
+        listens = self.plugin.video_listen_occurrences
+        exact = list(listens("abcdefghijk"))
+        self.assertEqual([item["id"] for item in exact], ["one", "two"])
+        for item in exact:
+            self.assertEqual(item["video_id"], "abcdefghijk")
+            self.assertEqual(item["activity_id"], item["id"])
+            self.assertEqual(item["watched_at"], event()["watched_at"])
+        fallback = list(listens("12345678901"))
+        self.assertEqual([item["id"] for item in fallback], ["feed:1", "feed:2"])
+        self.assertTrue(all(item["played_label"] == "Last week" and not item.get("watched_at") for item in fallback))
+        self.assertEqual(list(listens("nothinghere")), [])
+        self.assertEqual(list(listens("")), [])
+
     def test_history_contribution_keeps_exact_identities_and_raw_fallback_labels(self):
         self.plugin.run_worker("history", {}, self.runtime)
         rows = list(self.plugin.history_occurrences())
@@ -349,9 +367,11 @@ class MusicTests(unittest.TestCase):
     def test_fresh_schema_reinitialization_preserves_data_and_rejects_future_version(self):
         with connection(self.plugin.db_path) as conn:
             store_listens(conn, [event()])
+            conn.execute("DROP INDEX listening_events_video")
         initialize(self.plugin.db_path)
         with connection(self.plugin.db_path) as conn:
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM listening_events").fetchone()[0], 1)
+            self.assertEqual(conn.execute("PRAGMA index_info(listening_events_video)").fetchone()["name"], "video_id")
             conn.execute("PRAGMA user_version=999")
         with self.assertRaises(ValueError):
             initialize(self.plugin.db_path)

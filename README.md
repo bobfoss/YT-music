@@ -12,6 +12,14 @@ a listen. The plugin uses the host's card actions and checks missing evidence
 in batches of up to 500 IDs against its local database. Cards already linking
 to YouTube Music keep a single shortcut.
 
+On hosts with `video_listen_occurrences_v1`, video details show the last
+listen and play count alongside watches, newest first. The plugin looks up
+only the requested video ID and prefers saved exact listens even while the
+Music page is using its backup feed. If only feed entries exist for that ID,
+the card shows a play count without assigning a time. YTL matches shared
+activity IDs or exact video/time overlaps once, so a matched listen no longer
+counts as a watch. The separate Music detail page shows listens only.
+
 The page prefers exact Google My Activity records whose source URL identifies
 `music.youtube.com`. Ordinary YouTube watches are not classified by title, artist
 or video category. The plugin stores each listening occurrence, with stable IDs

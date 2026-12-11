@@ -99,7 +99,8 @@ test('Music details reuse library metadata and render their own listens and outb
   };
   host.libraryVideoDetail = async videoId => {
     assert.equal(videoId, id);
-    return {metadata_title: 'Canonical title', metadata_description: 'Description', watch_count: 29, watch_progress_percent: 100};
+    return {metadata_title: 'Canonical title', metadata_description: 'Description', watch_count: 29, watch_progress_percent: 100,
+      track_activity: [{pluginId: 'music', count: 2, latest_at: '2026-11-22T00:00:00Z'}]};
   };
   host.ui.createVideoDetailCard = (video, options) => ({video, options});
   const detail = plugin.collection.itemDetail;
@@ -108,6 +109,7 @@ test('Music details reuse library metadata and render their own listens and outb
   assert.equal(video.metadata_description, 'Description');
   assert.equal(video.metadata_channel, 'Artist');
   assert.equal(video.watch_count, 2);
+  assert.equal(video.track_activity.length, 0);
   assert.equal(video.watch_progress_percent, 0);
   assert.equal(video.provider_action, 'Listened');
   assert.deepEqual([...video.watch_dates], ['2026-11-22']);
