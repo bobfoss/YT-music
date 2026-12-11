@@ -159,6 +159,10 @@ class MusicTests(unittest.TestCase):
         item, = collection["results"]
         self.assertEqual(item["result_id"], track["id"])
         self.assertEqual(item["play_count"], 2)
+        hit, = item["searchHits"]
+        self.assertEqual(hit["field"], "titles")
+        self.assertEqual("".join(segment["text"] for segment in hit["segments"]), "Old title")
+        self.assertEqual([segment["text"] for segment in hit["segments"] if segment.get("match")], ["Old", "title"])
         self.assertEqual(item["played_label"], "Last week")
         self.assertIsNone(item["listened_at"])
         self.assertEqual(collection["catalogTotal"], 4)
@@ -243,7 +247,12 @@ class MusicTests(unittest.TestCase):
         lookup = self.plugin.standalone_search_result_descriptors
         self.assertEqual(lookup('Artist', search_fields={'titles'})['descriptors'], [])
         self.assertEqual(lookup('Song', search_fields={'channel_names'})['descriptors'], [])
-        self.assertEqual(lookup('Artist', search_fields={'channel_names'})['descriptors'][0]['video_id'], 'Abcdefghijk')
+        artist, = lookup('Artist', search_fields={'channel_names'})['descriptors']
+        self.assertEqual(artist['video_id'], 'Abcdefghijk')
+        items = self.plugin.hydrate_standalone_search_results([artist['id']], 'Artist', search_fields={'channel_names'})
+        self.assertEqual(items[artist['id']]['searchHits'], [
+            {"field": "channel_names", "label": "Artist", "segments": [{"text": "Artist", "match": True}]},
+        ])
         self.assertEqual(lookup('abcdefghijk', search_fields={'titles'})['descriptors'], [])
         self.assertEqual(lookup('abcdefghijk', search_fields={'ids'})['descriptors'][0]['title'], 'Song')
         self.assertEqual(lookup('Song', search_fields=set())['descriptors'], [])

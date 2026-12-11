@@ -18,7 +18,8 @@
     "history_occurrences_v1",
     "browser_result_filter_groups_v1",
     "browser_video_card_artwork_v1",
-    "standalone_search_cards_v1"
+    "standalone_search_cards_v1",
+    "search_hit_segments_v1"
   ],
   "config_template": {}
 }

@@ -86,6 +86,9 @@ and repeat initialization; future changes require explicit migrations.
 Run with the host virtual environment:
 
 ```powershell
+$env:PYTHONPATH = (Resolve-Path '../YT Library').Path
 ..\'YT Library'\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ..\'YT Library'\.venv\Scripts\python.exe -m ruff check .
 ```
+
+The tests import the host's pure search hit helpers from the adjacent YTL checkout.

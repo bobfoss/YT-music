@@ -10,6 +10,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
+from yt_library.search_hits import text_segments
+
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
@@ -96,6 +98,49 @@ def _music_dataset(source: str) -> str:
         FROM feed_entries)"""
 
 
+def music_search_hits(row: dict, query: str, fields: set[str] | None = None) -> list[dict]:
+    terms = query.casefold().split()
+    if not terms:
+        return []
+    columns = (("titles", "title", "Track title"), ("channel_names", "artists", "Artist"),
+               ("album", "album", "Album"))
+    allowed = [column for column in columns if fields is None or column[0] in fields]
+    hits = []
+    combined = " ".join(str(row.get(column) or "") for _, column, _ in allowed).casefold()
+    for field, column, label in allowed:
+        value = str(row.get(column) or "")
+        if all(term in (combined if fields is None else value.casefold()) for term in terms):
+            segments = text_segments(value, terms)
+            if any(segment.get("match") for segment in segments):
+                hits.append({"field": field, "label": label, "segments": segments})
+    if (fields is None or "ids" in fields) and re.fullmatch(r"[A-Za-z0-9_-]{11}", query):
+        if (video_id := str(row.get("video_id") or "")).lower() == query.lower():
+            hits.append({"field": "ids", "segments": [{"text": video_id, "match": True}]})
+    return hits
+
+
+def attach_music_search_hits(conn: sqlite3.Connection, source: str, rows: list[dict], query: str,
+                             search_fields: set[str] | None = None) -> None:
+    if not query.strip():
+        return
+    alternate = {}
+    if source == "feed":
+        for row in rows:
+            row["searchHits"] = music_search_hits(row, query, search_fields)
+        ids = {row["video_id"] for row in rows if row["video_id"] and not row["searchHits"]}
+        if ids:
+            for row in conn.execute("""
+                SELECT * FROM feed_entries WHERE video_id IN (SELECT value FROM json_each(?)) ORDER BY position
+            """, (json.dumps(sorted(ids)),)):
+                if hits := music_search_hits(dict(row), query, search_fields):
+                    alternate.setdefault(row["video_id"], hits)
+    for row in rows:
+        if source == "activity":
+            row["searchHits"] = music_search_hits(row, query, search_fields)
+        elif not row["searchHits"] and row["video_id"] in alternate:
+            row["searchHits"] = alternate[row["video_id"]]
+
+
 def _filtered_music(
     conn: sqlite3.Connection, source: str, query: str, filters: dict[str, bool] | None,
     library_videos: tuple[dict[str, Any], ...],
@@ -165,8 +210,10 @@ def search(conn: sqlite3.Connection, query: str, limit: int, offset: int, sort: 
         order = "position DESC" if sort == "oldest" else "position ASC"
     total = conn.execute(f"SELECT COUNT(*) FROM {dataset}" + clause, args).fetchone()[0]
     offset = min(offset, max(0, (total - 1) // limit * limit))
-    rows = conn.execute(f"SELECT * FROM {dataset}{clause} ORDER BY {order} LIMIT ? OFFSET ?", [*args, limit, offset])
-    return {"total": total, "catalogTotal": catalog_total, "limit": limit, "offset": offset, "results": [dict(row) for row in rows],
+    rows = [dict(row) for row in conn.execute(f"SELECT * FROM {dataset}{clause} ORDER BY {order} LIMIT ? OFFSET ?",
+                                             [*args, limit, offset])]
+    attach_music_search_hits(conn, source, rows, query)
+    return {"total": total, "catalogTotal": catalog_total, "limit": limit, "offset": offset, "results": rows,
             "filterCounts": filter_counts, "source": source, "checkedAt": setting(conn, source + "_checked_at"), "lastAttempt": setting(conn, "last_attempt"),
             "historyComplete": setting(conn, "activity_complete") == "1", "syncing": setting(conn, "syncing") == "1",
             "error": setting(conn, "last_error")}
@@ -201,13 +248,16 @@ def track_detail(conn: sqlite3.Connection, video_id: str) -> dict[str, Any] | No
     return None
 
 
-def hydrate_search_results(conn: sqlite3.Connection, ids: list[str]) -> dict[str, Any]:
+def hydrate_search_results(conn: sqlite3.Connection, ids: list[str], query: str = "",
+                           search_fields: set[str] | None = None) -> dict[str, Any]:
     items = {}
     for source in ("activity", "feed"):
         source_ids = [identity for identity in ids if identity.startswith(source + ":")]
         if not source_ids:
             continue
-        rows = conn.execute(f"SELECT * FROM {_music_dataset(source)} WHERE result_id IN (SELECT value FROM json_each(?))",
-                            (json.dumps(source_ids),))
-        items.update((row["result_id"], dict(row)) for row in rows)
+        rows = [dict(row) for row in conn.execute(
+            f"SELECT * FROM {_music_dataset(source)} WHERE result_id IN (SELECT value FROM json_each(?))",
+            (json.dumps(source_ids),))]
+        attach_music_search_hits(conn, source, rows, query, search_fields)
+        items.update((row["result_id"], row) for row in rows)
     return items

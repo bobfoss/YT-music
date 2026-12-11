@@ -26,7 +26,8 @@ class YTMusicPlugin:
                               "library_video_filter_metadata_v1", "plugin_search_filters_v1",
                               "browser_collection_filter_groups_v1", "history_occurrences_v1",
                               "browser_result_filter_groups_v1", "browser_video_card_artwork_v1",
-                              "standalone_search_cards_v1", "browser_collection_item_details_v1"}
+                              "standalone_search_cards_v1", "browser_collection_item_details_v1",
+                              "search_hit_segments_v1"}
     search_filter_keys = FILTER_KEYS
     standalone_search_fields = frozenset({"titles", "channel_names", "ids"})
     capabilities = {"music_history", "worker_processes"}
@@ -173,8 +174,14 @@ class YTMusicPlugin:
             )
 
     def hydrate_search_results(self, ids: list[str], query: str, *, filters: dict[str, bool] | None = None) -> dict[str, Any]:
+        return self.hydrate_standalone_search_results(ids, query, filters=filters)
+
+    def hydrate_standalone_search_results(
+        self, ids: list[str], query: str, *, filters: dict[str, bool] | None = None,
+        search_fields: set[str] | None = None,
+    ) -> dict[str, Any]:
         with connection(self.db_path) as conn:
-            return database.hydrate_search_results(conn, ids)
+            return database.hydrate_search_results(conn, ids, query, search_fields)
 
     def project_videos(self, video_ids: frozenset[str]) -> Iterator[dict[str, Any]]:
         # A track known only to Music can still open a playable detail panel.
