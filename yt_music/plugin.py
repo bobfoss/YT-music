@@ -28,6 +28,7 @@ class YTMusicPlugin:
                               "browser_result_filter_groups_v1", "browser_video_card_artwork_v1",
                               "standalone_search_cards_v1", "browser_collection_item_details_v1"}
     search_filter_keys = FILTER_KEYS
+    standalone_search_fields = frozenset({"titles", "channel_names"})
     capabilities = {"music_history", "worker_processes"}
     browser_collection = {"label": "Music", "section": "Music", "item_details": True}
     browser_assets = ({"path": "browser.js", "type": "script"}, {"path": "browser.css", "type": "style"})
@@ -163,9 +164,13 @@ class YTMusicPlugin:
             "SELECT video_id FROM tracks UNION SELECT video_id FROM feed_entries WHERE video_id<>''")]
         return tuple(self.context.library_videos(video_ids))
 
-    def standalone_search_result_descriptors(self, query: str, *, filters: dict[str, bool] | None = None) -> dict[str, Any]:
+    def standalone_search_result_descriptors(
+        self, query: str, *, filters: dict[str, bool] | None = None, search_fields: set[str] | None = None,
+    ) -> dict[str, Any]:
         with connection(self.db_path) as conn:
-            return database.search_descriptors(conn, query[:2000], filters, self._library_metadata(conn))
+            return database.search_descriptors(
+                conn, query[:2000], filters, self._library_metadata(conn), search_fields=search_fields,
+            )
 
     def hydrate_search_results(self, ids: list[str], query: str, *, filters: dict[str, bool] | None = None) -> dict[str, Any]:
         with connection(self.db_path) as conn:

@@ -99,6 +99,7 @@ def _music_dataset(source: str) -> str:
 def _filtered_music(
     conn: sqlite3.Connection, source: str, query: str, filters: dict[str, bool] | None,
     library_videos: tuple[dict[str, Any], ...],
+    search_fields: set[str] | None = None,
 ) -> tuple[str, str, list[str], dict[str, int], int]:
     dataset = _music_dataset(source)
     conn.execute("DROP TABLE IF EXISTS temp.music_metadata")
@@ -111,14 +112,22 @@ def _filtered_music(
         CASE WHEN music.unavailable OR COALESCE(music.video_id,'')='' THEN 'unavailable' ELSE 'unknown' END) AS availability,
         COALESCE(meta.reaction,'none') AS reaction, COALESCE(meta.membership,'non_member') AS membership
         FROM {dataset} music LEFT JOIN music_metadata meta ON meta.video_id=music.video_id)"""
-    where, args = [], []
-    for term in query.casefold().split():
-        where.append("instr(casefold(title || ' ' || artists || ' ' || album), ?) > 0")
-        args.append(term)
-    if re.fullmatch(r"[A-Za-z0-9_-]{11}", query):
-        where = [f"({' AND '.join(where)}) OR video_id = ?"]
-        args.append(query)
-    matches = " AND ".join(where) or "1"
+    text_fields = (
+        ["title || ' ' || artists || ' ' || album"] if search_fields is None
+        else [column for field, column in (("titles", "title"), ("channel_names", "artists")) if field in search_fields]
+    )
+    terms = query.casefold().split()
+    matches = "1"
+    args = []
+    if terms:
+        matches = " OR ".join(
+            "(" + " AND ".join(f"instr(casefold({column}), ?) > 0" for _ in terms) + ")"
+            for column in text_fields
+        ) or "0"
+        args = terms * len(text_fields)
+    if (search_fields is None or "titles" in search_fields) and re.fullmatch(r"[A-Za-z0-9_-]{11}", query):
+        matches = f"({matches}) OR lower(video_id) = ?"
+        args.append(query.lower())
     dataset = f"""(SELECT music.*,
         COUNT(*) OVER track AS play_count,
         MAX(CASE WHEN {matches} THEN 1 ELSE 0 END) OVER track AS track_matches,
@@ -166,9 +175,10 @@ def search(conn: sqlite3.Connection, query: str, limit: int, offset: int, sort: 
 def search_descriptors(
     conn: sqlite3.Connection, query: str, filters: dict[str, bool] | None,
     library_videos: tuple[dict[str, Any], ...],
+    *, search_fields: set[str] | None = None,
 ) -> dict[str, Any]:
     source = setting(conn, "active_source") or "feed"
-    dataset, clause, args, counts, _ = _filtered_music(conn, source, query, filters, library_videos)
+    dataset, clause, args, counts, _ = _filtered_music(conn, source, query, filters, library_videos, search_fields)
     event_id = "event_id" if source == "activity" else "NULL"
     rows = conn.execute(f"""SELECT result_id AS id, video_id, title, listened_at AS newest_at,
         listened_at AS oldest_at, feed_ordinal, play_count, {event_id} AS history_event_id FROM {dataset}{clause}""", args)

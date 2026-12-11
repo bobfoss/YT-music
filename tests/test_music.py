@@ -236,6 +236,17 @@ class MusicTests(unittest.TestCase):
         self.assertEqual(self.plugin.handle_api("GET", "collection", {"sort": ["sql"]})[0], 400)
         self.assertIsNone(self.plugin.handle_api("POST", "collection", {}))
 
+    def test_standalone_search_respects_host_title_and_channel_name_fields(self):
+        with connection(self.plugin.db_path) as conn:
+            rows, _ = parse_feed_page(page(row("Abcdefghijk")))
+            store_feed(conn, rows)
+        lookup = self.plugin.standalone_search_result_descriptors
+        self.assertEqual(lookup('Artist', search_fields={'titles'})['descriptors'], [])
+        self.assertEqual(lookup('Song', search_fields={'channel_names'})['descriptors'], [])
+        self.assertEqual(lookup('Artist', search_fields={'channel_names'})['descriptors'][0]['video_id'], 'Abcdefghijk')
+        self.assertEqual(lookup('abcdefghijk', search_fields={'titles'})['descriptors'][0]['title'], 'Song')
+        self.assertEqual(lookup('Song', search_fields=set())['descriptors'], [])
+
     def test_collection_filters_count_tracks_in_both_sources(self):
         from yt_music.database import FILTER_GROUPS, set_setting
         self.plugin.run_worker("history", {}, self.runtime)
