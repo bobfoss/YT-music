@@ -125,7 +125,7 @@ def _filtered_music(
             for column in text_fields
         ) or "0"
         args = terms * len(text_fields)
-    if (search_fields is None or "titles" in search_fields) and re.fullmatch(r"[A-Za-z0-9_-]{11}", query):
+    if (search_fields is None or "ids" in search_fields) and re.fullmatch(r"[A-Za-z0-9_-]{11}", query):
         matches = f"({matches}) OR lower(video_id) = ?"
         args.append(query.lower())
     dataset = f"""(SELECT music.*,

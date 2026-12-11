@@ -28,7 +28,7 @@ class YTMusicPlugin:
                               "browser_result_filter_groups_v1", "browser_video_card_artwork_v1",
                               "standalone_search_cards_v1", "browser_collection_item_details_v1"}
     search_filter_keys = FILTER_KEYS
-    standalone_search_fields = frozenset({"titles", "channel_names"})
+    standalone_search_fields = frozenset({"titles", "channel_names", "ids"})
     capabilities = {"music_history", "worker_processes"}
     browser_collection = {"label": "Music", "section": "Music", "item_details": True}
     browser_assets = ({"path": "browser.js", "type": "script"}, {"path": "browser.css", "type": "style"})

@@ -23,8 +23,8 @@ membership filters under the Music sidebar section. Home Search includes Music
 results, with a Music checkbox checked by default. Unchecking it hides Music
 occurrences and canonical cards identified by the host as Music-only history.
 The top-level choice persists in the Search URL, including across reloads.
-In home Search, Titles matches track titles and IDs, and Channels
-matches the artists supplied by YouTube Music.
+In home Search, Titles matches track titles, IDs matches track identifiers, and
+Channels matches the artists supplied by YouTube Music.
 Home Search and the Music page group saved listens by video ID, with the latest
 listen and total plays per track. Newest sorts by that latest listen. Undated
 backup tracks follow dated results in Search and keep their feed ordering on the

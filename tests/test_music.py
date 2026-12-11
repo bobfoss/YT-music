@@ -244,7 +244,8 @@ class MusicTests(unittest.TestCase):
         self.assertEqual(lookup('Artist', search_fields={'titles'})['descriptors'], [])
         self.assertEqual(lookup('Song', search_fields={'channel_names'})['descriptors'], [])
         self.assertEqual(lookup('Artist', search_fields={'channel_names'})['descriptors'][0]['video_id'], 'Abcdefghijk')
-        self.assertEqual(lookup('abcdefghijk', search_fields={'titles'})['descriptors'][0]['title'], 'Song')
+        self.assertEqual(lookup('abcdefghijk', search_fields={'titles'})['descriptors'], [])
+        self.assertEqual(lookup('abcdefghijk', search_fields={'ids'})['descriptors'][0]['title'], 'Song')
         self.assertEqual(lookup('Song', search_fields=set())['descriptors'], [])
 
     def test_collection_filters_count_tracks_in_both_sources(self):
