@@ -232,6 +232,17 @@ def search_descriptors(
     return {"descriptors": [dict(row) for row in rows], "filterCounts": counts}
 
 
+def listened_video_ids(conn: sqlite3.Connection, video_ids: list[str]) -> list[str]:
+    """Match saved listens in either history source without loading track metadata."""
+    rows = conn.execute("""
+        WITH requested AS (SELECT value FROM json_each(?))
+        SELECT video_id FROM listening_events WHERE video_id IN requested
+        UNION
+        SELECT video_id FROM feed_entries WHERE video_id IN requested
+    """, (json.dumps(video_ids),))
+    return [row[0] for row in rows]
+
+
 def track_detail(conn: sqlite3.Connection, video_id: str) -> dict[str, Any] | None:
     preferred = setting(conn, "active_source") or "feed"
     for source in (preferred, "activity" if preferred == "feed" else "feed"):

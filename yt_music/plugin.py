@@ -202,6 +202,12 @@ class YTMusicPlugin:
             return None
         if path == "status":
             return 200, self.status()
+        if path == "videos":
+            ids = query.get("id", [])
+            if not 1 <= len(ids) <= 500 or any(not re.fullmatch(r"[A-Za-z0-9_-]{11}", value) for value in ids):
+                return 400, {"error": "Expected between 1 and 500 YouTube video IDs"}
+            with connection(self.db_path) as conn:
+                return 200, {"videos": database.listened_video_ids(conn, ids)}
         if path.startswith("items/"):
             video_id = path.removeprefix("items/")
             if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):

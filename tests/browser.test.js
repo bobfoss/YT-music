@@ -11,9 +11,9 @@ class Element {
   addEventListener(name, callback) { this.handlers[name] = callback; }
 }
 
-function setup() {
+function setup(features = {entityCards: 1}) {
   let plugin;
-  const context = {window: {YTLibraryBrowserPlugins: {apiVersion: 2, register: value => { plugin = value; }}},
+  const context = {window: {YTLibraryBrowserPlugins: {apiVersion: 2, features, register: value => { plugin = value; }}},
     document: {createElement: tag => new Element(tag), createTextNode: text => ({textContent: text})},
     setTimeout: callback => { callback(); }};
   vm.runInNewContext(fs.readFileSync('yt_music/browser.js', 'utf8'), context);
@@ -22,6 +22,51 @@ function setup() {
     createVideoCard: options => Object.assign(new Element('article'), {options})}};
   return {plugin, host};
 }
+
+test('video shortcut uses Music evidence and leaves Music occurrences with their original link', async () => {
+  const {plugin, host} = setup();
+  const cards = plugin.entityCards;
+  assert.deepEqual([...cards.kinds], ['video']);
+  assert.equal(cards.capability, 'music_history');
+  const id = '-abcdefghij';
+  const url = 'https://music.youtube.com/watch?v=' + id;
+  const mixed = {id, item: {metadata_title: 'A & B', track_activity: [{pluginId: 'music', count: 1}]}};
+  const listened = await cards.prepare([mixed], host);
+  const {actions: [link]} = cards.render(mixed, listened);
+  assert.equal(link.tagName, 'a');
+  assert.equal(link.className, 'external-link');
+  assert.equal(link.href, url);
+  assert.equal(link.target, '_blank');
+  assert.equal(link.rel, 'noreferrer');
+  assert.equal(link.title, 'Open on YouTube Music');
+  assert.equal(link['aria-label'], 'Open A & B on YouTube Music');
+  const occurrence = {id, item: {provider_url: url}};
+  const history = await cards.prepare([occurrence], host);
+  assert.equal(cards.render(occurrence, history), null);
+  assert.equal(cards.render({id, item: {}}, history).actions[0].href, url);
+  assert.equal(setup({}).plugin.entityCards, undefined);
+});
+
+test('video shortcut batches unknown IDs and never infers listens from category or other providers', async () => {
+  const {plugin, host} = setup();
+  const requests = [];
+  host.requestJson = async (path, {id}) => {
+    assert.equal(path, 'videos');
+    requests.push(id.length);
+    return {videos: [id[0]]};
+  };
+  const entities = Array.from({length: 501}, (_, i) => ({
+    id: String(i).padStart(11, '0'),
+    item: {uploader_category: 'Music', track_activity: [{pluginId: 'other', count: 4}, {pluginId: 'music', count: 0}]},
+  }));
+  const invalid = {id: 'bad', item: {}};
+  const listened = await plugin.entityCards.prepare([...entities, invalid], host);
+  assert.deepEqual(requests, [500, 1]);
+  assert.equal(plugin.entityCards.render(entities[0], listened).actions.length, 1);
+  assert.equal(plugin.entityCards.render(entities[500], listened).actions.length, 1);
+  assert.equal(plugin.entityCards.render(entities[1], listened), null);
+  assert.equal(plugin.entityCards.render(invalid, listened), null);
+});
 
 test('Music reuses shared cards, escapes source text and never invents a date', () => {
   const {plugin, host} = setup();

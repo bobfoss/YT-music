@@ -11,6 +11,37 @@
   const externalLabel = 'YouTube Music';
   const musicUrl = videoId => videoId ? `https://music.youtube.com/watch?v=${encodeURIComponent(videoId)}` : '';
 
+  async function prepareVideoLinks(entities, host) {
+    const listened = new Set();
+    const lookup = [];
+    for (const {id, item} of entities) {
+      if (!/^[A-Za-z0-9_-]{11}$/.test(id)) continue;
+      if (item.provider_url === musicUrl(id)
+          || item.track_activity?.some(play => play.pluginId === 'music' && play.count > 0)) {
+        listened.add(id);
+      } else {
+        lookup.push(id);
+      }
+    }
+    for (let start = 0; start < lookup.length; start += 500) {
+      const result = await host.requestJson('videos', {id: lookup.slice(start, start + 500)});
+      for (const id of result.videos) listened.add(id);
+    }
+    return listened;
+  }
+
+  function renderVideoLink({id, item}, listened) {
+    if (!listened.has(id) || item.provider_url === musicUrl(id)) return null;
+    const link = element('a', 'external-link');
+    link.href = musicUrl(id);
+    link.target = '_blank';
+    link.rel = 'noreferrer';
+    link.title = `Open on ${externalLabel}`;
+    link.setAttribute('aria-label', `Open ${item.metadata_title || id} on ${externalLabel}`);
+    link.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6.5" stroke-width="1.2"/><path d="M10 8.5v7l6-3.5z" fill="currentColor" stroke="none"/></svg>';
+    return {actions: [link]};
+  }
+
   function renderHeader(payload, host) {
     const header = element('div', 'ytm-header');
     const exact = payload.source === 'activity';
@@ -106,6 +137,10 @@
 
   api.register({
     id: 'music',
+    entityCards: api.features?.entityCards === 1 ? {
+      capability: 'music_history', kinds: ['video'],
+      prepare: prepareVideoLinks, render: renderVideoLink,
+    } : undefined,
     collection: {
       sorts: ['newest', 'oldest'], renderHeader,
       fetch: fetchMusic,

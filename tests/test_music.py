@@ -84,6 +84,23 @@ class MusicTests(unittest.TestCase):
         self.plugin = YTMusicPlugin()
         self.plugin.start(self.context)
 
+    def test_video_links_match_saved_events_and_feed_by_exact_id_only(self):
+        self.plugin.run_worker("history", {}, self.runtime)
+        with connection(self.plugin.db_path) as conn:
+            feed, _ = parse_feed_page(page(row("-1234567890"), row("-1234567890"), row("other000000")))
+            store_feed(conn, feed)
+            conn.execute("INSERT INTO tracks(video_id, title) VALUES ('nolisten123', 'Song')")
+        self.context.library_videos.reset_mock()
+        ids = ["abcdefghijk", "-1234567890", "abcdefghijk", "nolisten123", "missing0000"]
+        code, payload = self.plugin.handle_api("GET", "videos", {"id": ids})
+        self.assertEqual(code, 200)
+        self.assertCountEqual(payload["videos"], ["abcdefghijk", "-1234567890"])
+        self.context.library_videos.assert_not_called()
+        self.assertEqual(self.plugin.handle_api("GET", "videos", {"id": ["missing0000"]}), (200, {"videos": []}))
+        for invalid in ([], ["abc"], ["abcdefghijk", "wrong"], ["abcdefghijk"] * 501):
+            self.assertEqual(self.plugin.handle_api("GET", "videos", {"id": invalid})[0], 400)
+        self.assertIsNone(self.plugin.handle_api("POST", "videos", {"id": ids}))
+
     def test_item_detail_shows_saved_listen_summary_and_coarse_feed_fallback(self):
         self.plugin.run_worker("history", {}, self.runtime)
         status, item = self.plugin.handle_api("GET", "items/abcdefghijk", {})

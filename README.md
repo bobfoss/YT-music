@@ -6,6 +6,12 @@ Track titles and thumbnails in the library open a local Music detail page at
 `/music/<video-id>`. It uses saved listening history and available library metadata.
 The detail title and external link icon open the track in YouTube Music.
 
+On video cards, a circular play icon beside the YouTube link opens the same
+video ID in YouTube Music when saved activity or the Music history feed shows
+a listen. The plugin uses the host's card actions and checks missing evidence
+in batches of up to 500 IDs against its local database. Cards already linking
+to YouTube Music keep a single shortcut.
+
 The page prefers exact Google My Activity records whose source URL identifies
 `music.youtube.com`. Ordinary YouTube watches are not classified by title, artist
 or video category. The plugin stores each listening occurrence, with stable IDs
