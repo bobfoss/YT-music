@@ -8,7 +8,10 @@
     node.textContent = text;
     return node;
   };
-  const externalLabel = 'YouTube Music';
+  const musicLink = {
+    externalLabel: 'YouTube Music',
+    externalIconHtml: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6.5" stroke-width="1.2"/><path d="M10 8.5v7l6-3.5z" fill="currentColor" stroke="none"/></svg>',
+  };
   const musicUrl = videoId => videoId ? `https://music.youtube.com/watch?v=${encodeURIComponent(videoId)}` : '';
 
   async function prepareVideoLinks(entities, host) {
@@ -36,9 +39,9 @@
     link.href = musicUrl(id);
     link.target = '_blank';
     link.rel = 'noreferrer';
-    link.title = `Open on ${externalLabel}`;
-    link.setAttribute('aria-label', `Open ${item.metadata_title || id} on ${externalLabel}`);
-    link.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6.5" stroke-width="1.2"/><path d="M10 8.5v7l6-3.5z" fill="currentColor" stroke="none"/></svg>';
+    link.title = `Open on ${musicLink.externalLabel}`;
+    link.setAttribute('aria-label', `Open ${item.metadata_title || id} on ${musicLink.externalLabel}`);
+    link.innerHTML = musicLink.externalIconHtml;
     return {actions: [link]};
   }
 
@@ -76,7 +79,7 @@
       thumbnailUrl: item.thumbnail_url,
       thumbnailPlaceholder: true,
       localUrl: host.ui.localCollectionItemHref(item.video_id),
-      externalUrl: musicUrl(item.video_id), externalLabel, detailLabel: 'music',
+      externalUrl: musicUrl(item.video_id), ...musicLink, detailLabel: 'music',
       channelHtml: escape(item.artists),
       details: [escape(item.album)], durationDetails: [item.duration ? `<span>Duration ${escape(item.duration)}</span>` : ''],
       badges: item.unavailable ? [{label: 'Unavailable'}] : [],
@@ -115,7 +118,7 @@
       latest_watch_at: item.listened_at,
       watch_dates: (item.listen_times || []).map(host.ui.dateKey).filter(Boolean),
       watch_progress_percent: 0, watch_resume_seconds: 0,
-    }, { externalUrl: musicUrl(item.video_id), externalLabel });
+    }, { externalUrl: musicUrl(item.video_id), ...musicLink });
     return article;
   }
 
@@ -145,7 +148,7 @@
     collection: {
       sorts: ['newest', 'oldest'], renderHeader,
       fetch: fetchMusic,
-      itemDetail: { fetch: fetchItemDetail, render: renderItemDetail, externalLabel },
+      itemDetail: { fetch: fetchItemDetail, render: renderItemDetail, ...musicLink },
     },
     search: {
       capability: 'music_history', label: 'Music', filters,

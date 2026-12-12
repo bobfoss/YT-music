@@ -4,7 +4,8 @@ Optional YouTube Music listening history for YT Library. Adds **Music → Music*
 at `/music`, with search, chronological sorting, pagination and shared card layouts.
 Track titles and thumbnails in the library open a local Music detail page at
 `/music/<video-id>`. It uses saved listening history and available library metadata.
-The detail title and external link icon open the track in YouTube Music.
+The detail title and circular play icon open the track in YouTube Music.
+The same icon marks YouTube Music links on collection, History and Search cards.
 
 On video cards, a circular play icon beside the YouTube link opens the same
 video ID in YouTube Music when saved activity or the Music history feed shows

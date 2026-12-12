@@ -40,6 +40,8 @@ test('video shortcut uses Music evidence and leaves Music occurrences with their
   assert.equal(link.rel, 'noreferrer');
   assert.equal(link.title, 'Open on YouTube Music');
   assert.equal(link['aria-label'], 'Open A & B on YouTube Music');
+  assert.match(link.innerHTML, /<svg .*aria-hidden="true"><circle/);
+  assert.equal(plugin.collection.itemDetail.externalIconHtml, link.innerHTML);
   const occurrence = {id, item: {provider_url: url}};
   const history = await cards.prepare([occurrence], host);
   assert.equal(cards.render(occurrence, history), null);
@@ -77,6 +79,7 @@ test('Music reuses shared cards, escapes source text and never invents a date', 
   assert.equal(coarse.options.localUrl, '/music/abcdefghijk');
   assert.equal(coarse.options.externalUrl, 'https://music.youtube.com/watch?v=abcdefghijk');
   assert.equal(coarse.options.externalLabel, 'YouTube Music');
+  assert.equal(coarse.options.externalIconHtml, plugin.collection.itemDetail.externalIconHtml);
   assert.match(coarse.options.watchDateHtml, /Last week · 2 plays/);
   assert.equal(coarse.children.length, 0);
   assert.equal(coarse.options.thumbnailUrl, 'javascript:bad'); // Shared host validates artwork URLs.
@@ -114,6 +117,7 @@ test('Music details reuse library metadata and render their own listens and outb
   assert.equal(video.provider_action, 'Listened');
   assert.deepEqual([...video.watch_dates], ['2026-11-22']);
   assert.equal(options.externalUrl, `https://music.youtube.com/watch?v=${id}`);
+  assert.equal(options.externalIconHtml, detail.externalIconHtml);
 });
 
 test('collection forwards query, pagination and chronological order to its own API', async () => {
