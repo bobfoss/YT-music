@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -146,19 +146,18 @@ class YTMusicPlugin:
         if not video_id:
             return
         with connection(self.db_path) as conn:
-            rows = conn.execute("""
-                SELECT event_id AS id, event_id AS activity_id, video_id, listened_at AS watched_at
-                FROM listening_events WHERE video_id=? ORDER BY listened_at DESC, event_id
-            """, (video_id,))
-            if first := rows.fetchone():
-                yield dict(first)
-                yield from map(dict, rows)
-                return
-            for row in conn.execute("""
-                SELECT 'feed:' || position AS id, video_id, played_label
-                FROM feed_entries WHERE video_id=? ORDER BY position
-            """, (video_id,)):
-                yield dict(row)
+            yield from database.listen_occurrences(conn, [video_id])
+
+    def _attach_watches(self, conn: sqlite3.Connection, items: Collection[dict[str, Any]]) -> None:
+        if "library_watch_summaries_v1" not in self.context.host_features:
+            return
+        ids = sorted({item["video_id"] for item in items if item.get("video_id")})
+        if not ids:
+            return
+        watches = self.context.library_watch_summaries(database.listen_occurrences(conn, ids))
+        for item in items:
+            if activity := watches.get(item.get("video_id")):
+                item["watch_activity"] = activity
 
     def history_occurrences(self) -> Iterator[dict[str, Any]]:
         with connection(self.db_path) as conn:
@@ -201,7 +200,9 @@ class YTMusicPlugin:
         search_fields: set[str] | None = None,
     ) -> dict[str, Any]:
         with connection(self.db_path) as conn:
-            return database.hydrate_search_results(conn, ids, query, search_fields)
+            items = database.hydrate_search_results(conn, ids, query, search_fields)
+            self._attach_watches(conn, items.values())
+            return items
 
     def project_videos(self, video_ids: frozenset[str]) -> Iterator[dict[str, Any]]:
         # A track known only to Music can still open a playable detail panel.
@@ -254,7 +255,9 @@ class YTMusicPlugin:
         except (ValueError, TypeError):
             return 400, {"error": "Invalid Music filters"}
         with connection(self.db_path) as conn:
-            return 200, search(conn, value("q")[:2000], limit, offset, sort, filters, self._library_metadata(conn))
+            page = search(conn, value("q")[:2000], limit, offset, sort, filters, self._library_metadata(conn))
+            self._attach_watches(conn, page["results"])
+            return 200, page
 
     def handle_browser_asset(self, path: str) -> tuple[str, bytes]:
         if path not in {"browser.js", "browser.css"}:

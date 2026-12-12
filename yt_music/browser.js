@@ -65,15 +65,36 @@
     return header;
   }
 
-  function renderResult(item, host) {
-    const escape = host.ui.escapeHtml;
+  function trackPlayback(item, watches = item.watch_activity) {
+    return {
+      provider_label: 'Music', provider_action: 'Listened',
+      latest_watch_at: item.listened_at, watch_count: item.play_count,
+      watch_activity: watches, track_activity: [],
+      watch_progress_percent: 0, watch_resume_seconds: 0,
+    };
+  }
+
+  function trackRows(item, ui) {
     const plays = Number(item.play_count);
     const grouped = Number.isInteger(plays) && plays > 0;
+    if (ui.playbackRowsHtml && grouped) {
+      return {watchedHtml: ui.playbackRowsHtml(trackPlayback(item), item.listened_at ? undefined : item.played_label)};
+    }
     const timing = item.listened_at
-      ? `${grouped ? 'Last listened' : 'Listened'} ${host.ui.formatTime(item.listened_at)}`
+      ? `${grouped ? 'Last listened' : 'Listened'} ${ui.formatTime(item.listened_at)}`
       : item.played_label;
+    if (ui.watchedLineHtml) {
+      return {watchedHtml: ui.watchedLineHtml(
+        {watch_count: grouped ? plays : 0}, {action: 'Listened', noun: 'play', plural: 'plays'}, timing,
+      )};
+    }
     const summary = [timing, grouped ? `${plays.toLocaleString()} ${plays === 1 ? 'play' : 'plays'}` : '']
       .filter(Boolean).join(' · ');
+    return {watchDateHtml: `<div class="details video-watch-date">${ui.escapeHtml(summary)}</div>`};
+  }
+
+  function renderResult(item, host) {
+    const escape = host.ui.escapeHtml;
     const card = host.ui.createVideoCard({
       className: 'ytm-card', resultKind: 'Music', title: item.title, videoId: item.video_id,
       thumbnailUrl: item.thumbnail_url,
@@ -83,10 +104,7 @@
       channelHtml: escape(item.artists),
       details: [escape(item.album)], durationDetails: [item.duration ? `<span>Duration ${escape(item.duration)}</span>` : ''],
       badges: item.unavailable ? [{label: 'Unavailable'}] : [],
-      watchedHtml: host.ui.watchedLineHtml?.(
-        {watch_count: grouped ? plays : 0}, {action: 'Listened', noun: 'play', plural: 'plays'}, timing,
-      ),
-      watchDateHtml: host.ui.watchedLineHtml ? '' : `<div class="details video-watch-date">${escape(summary)}</div>`,
+      ...trackRows(item, host.ui),
     });
     card.dataset.musicEntry = item.event_id || String(item.position);
     return card;
@@ -102,6 +120,9 @@
 
   function renderItemDetail(item, host) {
     const canonical = item.canonical || {};
+    const watches = canonical.watch_count && canonical.track_activity?.some(row => row.pluginId === 'music' && row.count > 0)
+      ? {watch_count: canonical.watch_count, latest_watch_at: canonical.latest_watch_at,
+        watch_progress_percent: canonical.watch_progress_percent} : undefined;
     const article = host.ui.createVideoDetailCard({
       ...canonical,
       video_id: item.video_id,
@@ -112,12 +133,8 @@
       provider_thumbnail_url: item.thumbnail_url,
       availability_category: canonical.availability_category || (item.unavailable ? 'unavailable' : 'unknown'),
       played_label: item.played_label,
-      provider_label: 'Music', provider_action: 'Listened',
-      track_activity: [],
-      watch_count: item.play_count,
-      latest_watch_at: item.listened_at,
+      ...trackPlayback(item, watches),
       watch_dates: (item.listen_times || []).map(host.ui.dateKey).filter(Boolean),
-      watch_progress_percent: 0, watch_resume_seconds: 0,
     }, { externalUrl: musicUrl(item.video_id), ...musicLink });
     return article;
   }

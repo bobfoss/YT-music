@@ -92,7 +92,22 @@ test('Music reuses shared cards, escapes source text and never invents a date', 
   assert.match(track.options.watchDateHtml, /Last listened local:2026-11-22T00:00:00Z · 4 plays/);
 });
 
-test('Music details reuse library metadata and render their own listens and outbound destination', async () => {
+test('Music lists pass separate watches and plays to the shared playback renderer', () => {
+  const {plugin, host} = setup();
+  const watch = {watch_count: 4, latest_watch_at: '2026-11-23T01:00:00Z', watch_progress_percent: 70};
+  host.ui.playbackRowsHtml = (video, timing) => {
+    assert.equal(video.watch_activity, watch);
+    assert.equal(video.watch_count, 2);
+    assert.equal(video.provider_action, 'Listened');
+    assert.equal(timing, 'Last week');
+    return 'Shared playback rows';
+  };
+  const card = plugin.search.renderResult({play_count: 2, played_label: 'Last week', watch_activity: watch}, host);
+  assert.equal(card.options.watchedHtml, 'Shared playback rows');
+  assert.equal(card.options.watchDateHtml, undefined);
+});
+
+test('Music details retain the listen sparkline and add only reconciled library watches', async () => {
   const {plugin, host} = setup();
   const id = 'abcdefghijk';
   host.requestJson = async path => {
@@ -112,12 +127,16 @@ test('Music details reuse library metadata and render their own listens and outb
   assert.equal(video.metadata_description, 'Description');
   assert.equal(video.metadata_channel, 'Artist');
   assert.equal(video.watch_count, 2);
+  assert.equal(video.watch_activity.watch_count, 29);
+  assert.equal(video.watch_activity.watch_progress_percent, 100);
   assert.equal(video.track_activity.length, 0);
   assert.equal(video.watch_progress_percent, 0);
   assert.equal(video.provider_action, 'Listened');
   assert.deepEqual([...video.watch_dates], ['2026-11-22']);
   assert.equal(options.externalUrl, `https://music.youtube.com/watch?v=${id}`);
   assert.equal(options.externalIconHtml, detail.externalIconHtml);
+  const legacy = detail.render({video_id: id, canonical: {watch_count: 2}, play_count: 2}, host);
+  assert.equal(legacy.video.watch_activity, undefined);
 });
 
 test('collection forwards query, pagination and chronological order to its own API', async () => {

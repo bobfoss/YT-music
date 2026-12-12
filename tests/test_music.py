@@ -73,6 +73,7 @@ class MusicTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.context = Mock()
         self.context.plugin_config = {}
+        self.context.host_features = frozenset()
         self.context.library_videos.return_value = ()
         self.context.resolve_path.side_effect = lambda value: self.root / value
         self.context.youtube_browse_session.return_value.browse.return_value = page(row())
@@ -146,6 +147,33 @@ class MusicTests(unittest.TestCase):
         self.assertEqual(item["play_count"], track["play_count"])
         self.assertEqual(self.plugin.status()["total"], 1)
         self.assertEqual(self.plugin.status()["listens"], 2)
+
+    def test_watch_summaries_use_one_batch_for_only_the_visible_tracks(self):
+        self.plugin.run_worker("history", {}, self.runtime)
+        with connection(self.plugin.db_path) as conn:
+            store_listens(conn, [{**event("other", "2026-11-20T08:00:00Z"), "video_id": "12345678901"}])
+        self.context.host_features = {"library_watch_summaries_v1"}
+        watch = {"watch_count": 3, "latest_watch_at": "2026-11-20T06:00:00Z", "watch_progress_percent": 80}
+        batches = []
+
+        def lookup(events):
+            batches.append([item["id"] for item in events])
+            return {"abcdefghijk": watch}
+
+        self.context.library_watch_summaries.side_effect = lookup
+        _, page = self.plugin.handle_api("GET", "collection", {"limit": ["1"]})
+        item, = page["results"]
+        self.assertEqual(item["watch_activity"], watch)
+        self.assertEqual(item["play_count"], 2)
+        self.assertEqual(batches, [["two", "one"]])
+        hydrated = self.plugin.hydrate_search_results(["activity:two", "activity:other"], "")
+        self.assertEqual(hydrated["activity:two"]["watch_activity"], watch)
+        self.assertNotIn("watch_activity", hydrated["activity:other"])
+        self.assertEqual(batches[1:], [["two", "one", "other"]])
+        self.context.host_features = frozenset()
+        _, page = self.plugin.handle_api("GET", "collection", {})
+        self.assertNotIn("watch_activity", page["results"][0])
+        self.assertEqual(len(batches), 2)
 
     def test_feed_descriptors_keep_unknown_times_and_reject_previous_feed_snapshots(self):
         self.activity.youtube_watch_pages.return_value = iter([])

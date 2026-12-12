@@ -243,6 +243,22 @@ def listened_video_ids(conn: sqlite3.Connection, video_ids: list[str]) -> list[s
     return [row[0] for row in rows]
 
 
+def listen_occurrences(conn: sqlite3.Connection, video_ids: list[str]) -> Iterator[dict[str, Any]]:
+    """Prefer exact events for each requested track, including during a feed fallback."""
+    rows = conn.execute("""
+        WITH requested AS (SELECT value FROM json_each(?))
+        SELECT event_id AS id, event_id AS activity_id, video_id, listened_at AS watched_at,
+               '' AS played_label, NULL AS position
+        FROM listening_events WHERE video_id IN requested
+        UNION ALL
+        SELECT 'feed:' || position, NULL, video_id, NULL, played_label, position
+        FROM feed_entries f WHERE video_id IN requested
+            AND NOT EXISTS (SELECT 1 FROM listening_events e WHERE e.video_id=f.video_id)
+        ORDER BY watched_at DESC, position, id
+    """, (json.dumps(video_ids),))
+    yield from map(dict, rows)
+
+
 def track_detail(conn: sqlite3.Connection, video_id: str) -> dict[str, Any] | None:
     preferred = setting(conn, "active_source") or "feed"
     for source in (preferred, "activity" if preferred == "feed" else "feed"):
