@@ -41,7 +41,10 @@ The top-level choice persists in the Search URL, including across reloads.
 In home Search, Titles matches track titles, IDs matches track identifiers, and
 Channels matches the artists supplied by YouTube Music.
 Home Search and the Music page group saved listens by video ID, with the latest
-listen and total plays per track. Newest sorts by that latest listen. Undated
+listen and total plays per track. Home Search labels mixed results Music even
+with a single listen. The plugin marks listens in History so that a match
+on the video's description alone can use the same label.
+Newest sorts tracks by their latest listen. Undated
 backup tracks follow dated results in Search and keep their feed ordering on the
 Music page. History shows individual listens.
 The Music filters use current canonical library metadata through the host's read-only lookup;

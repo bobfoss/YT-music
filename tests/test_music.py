@@ -352,6 +352,7 @@ class MusicTests(unittest.TestCase):
         self.assertEqual(rows[0]["activity_id"], "two")
         self.assertEqual(rows[0]["watched_at"], "2026-11-22T08:16:00Z")
         self.assertEqual(rows[0]["label"], "Music")
+        self.assertIs(rows[0]["is_listen"], True)
         self.context.my_activity_session.side_effect = AuthError("expired")
         self.plugin.run_worker("history", {}, self.runtime)
         rows = list(self.plugin.history_occurrences())
@@ -361,6 +362,7 @@ class MusicTests(unittest.TestCase):
         rows = list(self.plugin.history_occurrences())
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["played_label"], "Last week")
+        self.assertIs(rows[0]["is_listen"], True)
         self.assertNotIn("watched_at", rows[0])
         self.assertNotIn("watch_date", rows[0])
 

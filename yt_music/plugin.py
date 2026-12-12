@@ -172,11 +172,12 @@ class YTMusicPlugin:
                 for row in rows:
                     yield {**dict(row), "id": row["event_id"], "activity_id": row["event_id"],
                            "watched_at": row["listened_at"], "channel": row["artists"],
-                           "label": "Music", "action": "Listened", "url": f"https://music.youtube.com/watch?v={row['video_id']}"}
+                           "label": "Music", "action": "Listened", "is_listen": True,
+                           "url": f"https://music.youtube.com/watch?v={row['video_id']}"}
             else:
                 for row in conn.execute("SELECT * FROM feed_entries ORDER BY position"):
                     yield {**dict(row), "id": f"feed:{row['position']}", "channel": row["artists"],
-                           "label": "Music", "action": "Listened",
+                           "label": "Music", "action": "Listened", "is_listen": True,
                            "url": f"https://music.youtube.com/watch?v={row['video_id']}" if row["video_id"] else ""}
 
     def _library_metadata(self, conn: sqlite3.Connection) -> tuple[dict[str, Any], ...]:
