@@ -22,3 +22,6 @@ yt_music = ["schema.sql", "browser.js", "browser.css", "ytl-plugin.json"]
 
 [tool.ruff.lint]
 select = ["E9", "F"]
+
+[tool.ytl]
+name = "YT Music"
