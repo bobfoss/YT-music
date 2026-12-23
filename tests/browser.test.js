@@ -107,6 +107,25 @@ test('Music lists pass separate watches and plays to the shared playback rendere
   assert.equal(card.options.watchDateHtml, undefined);
 });
 
+test('Music list and detail charts pass separate dates to the same host renderer', () => {
+  const {plugin, host} = setup();
+  const watch = {watch_count: 1, watch_dates: ['2026-11-15']};
+  const item = {play_count: 2, listened_at: '2026-11-22T03:00:00Z',
+    listen_times: ['2026-11-22T03:00:00Z', '2026-11-22T04:00:00Z'], watch_activity: watch};
+  host.ui.dateKey = () => '2026-11-21';
+  host.ui.playbackRowsHtml = () => 'rows';
+  host.ui.watchSparklineHtml = video => {
+    assert.deepEqual([...video.listen_dates], ['2026-11-21', '2026-11-21']);
+    assert.deepEqual([...video.watch_dates], watch.watch_dates);
+    assert.equal(video.is_listen, true);
+    return 'combined chart';
+  };
+  host.ui.createVideoDetailCard = video => host.ui.watchSparklineHtml(video);
+  assert.equal(plugin.search.renderResult(item, host).options.sparklineHtml, 'combined chart');
+  const canonical = {...watch, track_activity: [{pluginId: 'music', count: 2}]};
+  assert.equal(plugin.collection.itemDetail.render({...item, watch_activity: undefined, canonical}, host), 'combined chart');
+});
+
 test('Music details retain the listen sparkline and add only reconciled library watches', async () => {
   const {plugin, host} = setup();
   const id = 'abcdefghijk';

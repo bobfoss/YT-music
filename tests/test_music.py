@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import Mock
 
 from yt_music.acquisition import CaptureStopped, capture_feed, parse_feed_page
-from yt_music.database import connection, initialize, search, setting, store_feed, store_listens
+from yt_music.database import connection, initialize, search, set_setting, setting, store_feed, store_listens
 from yt_music.plugin import YTMusicPlugin
 
 
@@ -165,15 +165,30 @@ class MusicTests(unittest.TestCase):
         item, = page["results"]
         self.assertEqual(item["watch_activity"], watch)
         self.assertEqual(item["play_count"], 2)
+        self.assertEqual(item["listen_times"], ["2026-11-22T08:16:00Z", event()["watched_at"]])
         self.assertEqual(batches, [["two", "one"]])
         hydrated = self.plugin.hydrate_search_results(["activity:two", "activity:other"], "")
         self.assertEqual(hydrated["activity:two"]["watch_activity"], watch)
         self.assertNotIn("watch_activity", hydrated["activity:other"])
+        self.assertEqual(hydrated["activity:two"]["listen_times"], item["listen_times"])
+        self.assertEqual(hydrated["activity:other"]["listen_times"], ["2026-11-20T08:00:00Z"])
         self.assertEqual(batches[1:], [["two", "one", "other"]])
         self.context.host_features = frozenset()
         _, page = self.plugin.handle_api("GET", "collection", {})
         self.assertNotIn("watch_activity", page["results"][0])
         self.assertEqual(len(batches), 2)
+
+    def test_feed_page_never_plots_exact_listens_from_a_different_source(self):
+        self.plugin.run_worker("history", {}, self.runtime)
+        with connection(self.plugin.db_path) as conn:
+            set_setting(conn, "active_source", "feed")
+        self.context.host_features = {"library_watch_summaries_v1"}
+        self.context.library_watch_summaries.side_effect = lambda rows: dict.fromkeys(
+            (row["video_id"] for row in rows), {"watch_count": 1, "watch_dates": ["2026-11-20"]})
+        _, page = self.plugin.handle_api("GET", "collection", {})
+        item, = page["results"]
+        self.assertEqual(item["watch_activity"]["watch_dates"], ["2026-11-20"])
+        self.assertNotIn("listen_times", item)
 
     def test_feed_descriptors_keep_unknown_times_and_reject_previous_feed_snapshots(self):
         self.activity.youtube_watch_pages.return_value = iter([])

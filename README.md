@@ -19,8 +19,12 @@ only the requested video ID and prefers saved exact listens even while the
 Music page is using its backup feed. If only feed entries exist for that ID,
 the card shows a play count without assigning a time. YTL matches shared
 activity IDs or exact video/time overlaps once, so a matched listen no longer
-counts as a watch. Music details reuse the separate watches from that lookup
-and keep the listen sparkline.
+counts as a watch. Music details reuse the separate watches from that lookup.
+
+On hosts with `ui.watchSparklineHtml`, Music cards and details show watches
+as teal circles and listens as amber diamonds on one chart. Hover over a
+group to see each day's counts. Feed entries without dates still count
+toward plays and leave the timeline unchanged.
 
 With `library_watch_summaries_v1`, the Music collection and standalone Search
 cards also show watches, including completion. The plugin supplies listens for

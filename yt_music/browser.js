@@ -65,11 +65,15 @@
     return header;
   }
 
-  function trackPlayback(item, watches = item.watch_activity) {
+  function trackPlayback(item, ui, watches = item.watch_activity) {
+    const listens = (item.listen_times || []).map(value => ui.dateKey(value)).filter(Boolean);
     return {
       provider_label: 'Music', provider_action: 'Listened',
       latest_watch_at: item.listened_at, watch_count: item.play_count,
       watch_activity: watches, track_activity: [],
+      is_listen: true,
+      listen_dates: listens,
+      watch_dates: ui.watchSparklineHtml ? watches?.watch_dates || [] : listens,
       watch_progress_percent: 0, watch_resume_seconds: 0,
     };
   }
@@ -78,7 +82,11 @@
     const plays = Number(item.play_count);
     const grouped = Number.isInteger(plays) && plays > 0;
     if (ui.playbackRowsHtml && grouped) {
-      return {watchedHtml: ui.playbackRowsHtml(trackPlayback(item), item.listened_at ? undefined : item.played_label)};
+      const playback = trackPlayback(item, ui);
+      return {
+        watchedHtml: ui.playbackRowsHtml(playback, item.listened_at ? undefined : item.played_label),
+        sparklineHtml: ui.watchSparklineHtml?.(playback),
+      };
     }
     const timing = item.listened_at
       ? `${grouped ? 'Last listened' : 'Listened'} ${ui.formatTime(item.listened_at)}`
@@ -122,7 +130,7 @@
     const canonical = item.canonical || {};
     const watches = canonical.watch_count && canonical.track_activity?.some(row => row.pluginId === 'music' && row.count > 0)
       ? {watch_count: canonical.watch_count, latest_watch_at: canonical.latest_watch_at,
-        watch_progress_percent: canonical.watch_progress_percent} : undefined;
+        watch_progress_percent: canonical.watch_progress_percent, watch_dates: canonical.watch_dates} : undefined;
     const article = host.ui.createVideoDetailCard({
       ...canonical,
       video_id: item.video_id,
@@ -133,8 +141,7 @@
       provider_thumbnail_url: item.thumbnail_url,
       availability_category: canonical.availability_category || (item.unavailable ? 'unavailable' : 'unknown'),
       played_label: item.played_label,
-      ...trackPlayback(item, watches),
-      watch_dates: (item.listen_times || []).map(host.ui.dateKey).filter(Boolean),
+      ...trackPlayback(item, host.ui, watches),
     }, { externalUrl: musicUrl(item.video_id), ...musicLink });
     return article;
   }

@@ -148,14 +148,25 @@ class YTMusicPlugin:
         with connection(self.db_path) as conn:
             yield from database.listen_occurrences(conn, [video_id])
 
-    def _attach_watches(self, conn: sqlite3.Connection, items: Collection[dict[str, Any]]) -> None:
+    def _attach_playback(self, conn: sqlite3.Connection, items: Collection[dict[str, Any]]) -> None:
         if "library_watch_summaries_v1" not in self.context.host_features:
             return
         ids = sorted({item["video_id"] for item in items if item.get("video_id")})
         if not ids:
             return
-        watches = self.context.library_watch_summaries(database.listen_occurrences(conn, ids))
+        # Reuse the page's reconciliation batch. Feed groups have no exact dates of their own.
+        times: dict[str, list[str]] = {}
+
+        def occurrences() -> Iterator[dict[str, Any]]:
+            for event in database.listen_occurrences(conn, ids):
+                if event["watched_at"]:
+                    times.setdefault(event["video_id"], []).append(event["watched_at"])
+                yield event
+
+        watches = self.context.library_watch_summaries(occurrences())
         for item in items:
+            if item.get("listened_at"):
+                item["listen_times"] = times.get(item["video_id"], [])
             if activity := watches.get(item.get("video_id")):
                 item["watch_activity"] = activity
 
@@ -201,7 +212,7 @@ class YTMusicPlugin:
     ) -> dict[str, Any]:
         with connection(self.db_path) as conn:
             items = database.hydrate_search_results(conn, ids, query, search_fields)
-            self._attach_watches(conn, items.values())
+            self._attach_playback(conn, items.values())
             return items
 
     def project_videos(self, video_ids: frozenset[str]) -> Iterator[dict[str, Any]]:
@@ -256,7 +267,7 @@ class YTMusicPlugin:
             return 400, {"error": "Invalid Music filters"}
         with connection(self.db_path) as conn:
             page = search(conn, value("q")[:2000], limit, offset, sort, filters, self._library_metadata(conn))
-            self._attach_watches(conn, page["results"])
+            self._attach_playback(conn, page["results"])
             return 200, page
 
     def handle_browser_asset(self, path: str) -> tuple[str, bytes]:
