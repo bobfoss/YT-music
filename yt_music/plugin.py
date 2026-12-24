@@ -32,6 +32,8 @@ class YTMusicPlugin:
     standalone_search_fields = frozenset({"titles", "channel_names", "ids"})
     capabilities = {"music_history", "worker_processes"}
     browser_collection = {"label": "Music", "section": "Music", "item_details": True}
+    search_exclusion_paths = {"collection"}
+    standalone_search_exclusions = True
     browser_assets = ({"path": "browser.js", "type": "script"}, {"path": "browser.css", "type": "style"})
 
     def start(self, context: Any) -> None:
@@ -197,10 +199,12 @@ class YTMusicPlugin:
 
     def standalone_search_result_descriptors(
         self, query: str, *, filters: dict[str, bool] | None = None, search_fields: set[str] | None = None,
+        excluded_terms: tuple[str, ...] = (),
     ) -> dict[str, Any]:
         with connection(self.db_path) as conn:
             return database.search_descriptors(
                 conn, query[:2000], filters, self._library_metadata(conn), search_fields=search_fields,
+                excluded_terms=excluded_terms,
             )
 
     def hydrate_search_results(self, ids: list[str], query: str, *, filters: dict[str, bool] | None = None) -> dict[str, Any]:
@@ -266,7 +270,8 @@ class YTMusicPlugin:
         except (ValueError, TypeError):
             return 400, {"error": "Invalid Music filters"}
         with connection(self.db_path) as conn:
-            page = search(conn, value("q")[:2000], limit, offset, sort, filters, self._library_metadata(conn))
+            page = search(conn, value("q")[:2000], limit, offset, sort, filters, self._library_metadata(conn),
+                          excluded_terms=tuple(query.get("excluded_terms", ())))
             self._attach_playback(conn, page["results"])
             return 200, page
 

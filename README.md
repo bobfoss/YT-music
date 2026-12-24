@@ -50,6 +50,9 @@ occurrences and canonical cards identified by the host as Music-only history.
 The top-level choice persists in the Search URL, including across reloads.
 In home Search, Titles matches track titles, IDs matches track identifiers, and
 Channels matches the artists supplied by YouTube Music.
+With a host supporting `search_exclusions_v1`, use `song -remix` to exclude
+matching tracks before counting and paging. This keeps all plays of a track
+together even if the title changed between listens.
 Home Search and the Music page group saved listens by video ID, with the latest
 listen and total plays per track. Home Search labels mixed results Music even
 with a single listen. The plugin marks listens in History so that a match

@@ -317,6 +317,21 @@ class MusicTests(unittest.TestCase):
         self.assertEqual(lookup('abcdefghijk', search_fields={'ids'})['descriptors'][0]['title'], 'Song')
         self.assertEqual(lookup('Song', search_fields=set())['descriptors'], [])
 
+    def test_track_exclusions_precede_paging_and_filter_counts(self):
+        with connection(self.plugin.db_path) as conn:
+            rows, _ = parse_feed_page(page(row("Abcdefghijk", title="Song remix"), row("12345678901", title="Song")))
+            store_feed(conn, rows)
+        for term in ("", "song"):
+            status, result = self.plugin.handle_api("GET", "collection", {
+                "q": [term], "excluded_terms": ["REMIX", "live"], "limit": ["1"], "offset": ["1"],
+            })
+            self.assertEqual((status, result["total"], result["offset"]), (200, 1, 0))
+            self.assertEqual(result["results"][0]["video_id"], "12345678901")
+            self.assertEqual(result["filterCounts"]["reaction_none"], 1)
+        lookup = self.plugin.standalone_search_result_descriptors
+        self.assertEqual(len(lookup("Song", search_fields={"titles"}, excluded_terms=("artist",))["descriptors"]), 2)
+        self.assertFalse(lookup("Song", search_fields={"titles", "channel_names"}, excluded_terms=("artist",))["descriptors"])
+
     def test_collection_filters_count_tracks_in_both_sources(self):
         from yt_music.database import FILTER_GROUPS, set_setting
         self.plugin.run_worker("history", {}, self.runtime)

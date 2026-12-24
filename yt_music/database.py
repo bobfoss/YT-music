@@ -145,6 +145,7 @@ def _filtered_music(
     conn: sqlite3.Connection, source: str, query: str, filters: dict[str, bool] | None,
     library_videos: tuple[dict[str, Any], ...],
     search_fields: set[str] | None = None,
+    excluded_terms: tuple[str, ...] = (),
 ) -> tuple[str, str, list[str], dict[str, int], int]:
     dataset = _music_dataset(source)
     conn.execute("DROP TABLE IF EXISTS temp.music_metadata")
@@ -173,9 +174,18 @@ def _filtered_music(
     if (search_fields is None or "ids" in search_fields) and re.fullmatch(r"[A-Za-z0-9_-]{11}", query):
         matches = f"({matches}) OR lower(video_id) = ?"
         args.append(query.lower())
+    track_matches = f"MAX(CASE WHEN {matches} THEN 1 ELSE 0 END) OVER track"
+    if excluded_terms:
+        omit = [f"instr(casefold({column}), omitted.value) > 0" for column in text_fields]
+        if search_fields is None or "ids" in search_fields:
+            omit.append("lower(video_id) = omitted.value")
+        if omit:
+            excluded = "EXISTS (SELECT 1 FROM json_each(?) omitted WHERE " + " OR ".join(omit) + ")"
+            track_matches += f" AND NOT MAX({excluded}) OVER track"
+            args.append(json.dumps([word.casefold() for word in excluded_terms]))
     dataset = f"""(SELECT music.*,
         COUNT(*) OVER track AS play_count,
-        MAX(CASE WHEN {matches} THEN 1 ELSE 0 END) OVER track AS track_matches,
+        ({track_matches}) AS track_matches,
         ROW_NUMBER() OVER (track ORDER BY rtrim(listened_at, 'Z') DESC, feed_ordinal, result_id) AS track_rank
         FROM {dataset} music
         WINDOW track AS (PARTITION BY video_id, CASE WHEN video_id='' THEN result_id END))"""
@@ -200,9 +210,11 @@ def _filtered_music(
 
 def search(conn: sqlite3.Connection, query: str, limit: int, offset: int, sort: str,
            filters: dict[str, bool] | None = None,
-           library_videos: tuple[dict[str, Any], ...] = ()) -> dict[str, Any]:
+           library_videos: tuple[dict[str, Any], ...] = (), *, excluded_terms: tuple[str, ...] = ()) -> dict[str, Any]:
     source = setting(conn, "active_source") or "feed"
-    dataset, clause, args, filter_counts, catalog_total = _filtered_music(conn, source, query, filters, library_videos)
+    dataset, clause, args, filter_counts, catalog_total = _filtered_music(
+        conn, source, query, filters, library_videos, excluded_terms=excluded_terms,
+    )
     if source == "activity":
         direction = "ASC" if sort == "oldest" else "DESC"
         order = f"rtrim(listened_at, 'Z') {direction}, event_id"
@@ -223,9 +235,12 @@ def search_descriptors(
     conn: sqlite3.Connection, query: str, filters: dict[str, bool] | None,
     library_videos: tuple[dict[str, Any], ...],
     *, search_fields: set[str] | None = None,
+    excluded_terms: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     source = setting(conn, "active_source") or "feed"
-    dataset, clause, args, counts, _ = _filtered_music(conn, source, query, filters, library_videos, search_fields)
+    dataset, clause, args, counts, _ = _filtered_music(
+        conn, source, query, filters, library_videos, search_fields, excluded_terms,
+    )
     event_id = "event_id" if source == "activity" else "NULL"
     rows = conn.execute(f"""SELECT result_id AS id, video_id, title, listened_at AS newest_at,
         listened_at AS oldest_at, feed_ordinal, play_count, {event_id} AS history_event_id FROM {dataset}{clause}""", args)
