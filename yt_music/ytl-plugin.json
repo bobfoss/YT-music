@@ -18,6 +18,7 @@
     "my_activity_watch_pages_v1",
     "plugin_search_filters_v1",
     "search_hit_segments_v1",
+    "search_prefixes_v1",
     "standalone_search_cards_v1",
     "youtube_browse_session_v1"
   ],

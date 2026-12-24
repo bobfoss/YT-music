@@ -53,9 +53,12 @@ Channels matches the artists supplied by YouTube Music.
 With a host supporting `search_exclusions_v1`, use `song -remix` to exclude
 matching tracks before counting and paging. This keeps all plays of a track
 together even if the title changed between listens.
-With `search_phrases_v1`, `festival "live stream"` requires both parts in a
-single field such as the track title. `festival -"live stream"` excludes
-tracks containing that phrase.
+This version requires YTL's `search_prefixes_v1`. Update YTL first.
+Unquoted words match prefixes in any order within one field. For example,
+`liv str` matches “Streaming live” in a track title. The Music page checks
+titles, artists and albums separately. Double quotes match consecutive whole
+words. `festival -"live stream"` excludes tracks containing that phrase.
+An ID fragment matches anywhere. A quoted ID requires the complete value.
 Home Search and the Music page group saved listens by video ID, with the latest
 listen and total plays per track. Home Search labels mixed results Music even
 with a single listen. The plugin marks listens in History so that a match

@@ -336,6 +336,28 @@ class MusicTests(unittest.TestCase):
         lookup = self.plugin.standalone_search_result_descriptors
         self.assertEqual([r["video_id"] for r in lookup(query)["descriptors"]], ["Abcdefghijk"])
 
+    def test_prefixes_quotes_and_id_fragments_use_the_same_track_fields(self):
+        with connection(self.plugin.db_path) as conn:
+            rows, _ = parse_feed_page(page(row("Abcdefghijk", title="Streaming live"),
+                                           row("12345678901", title="Olive stream")))
+            store_feed(conn, rows)
+        collection = lambda params: self.plugin.handle_api("GET", "collection", params)[1]
+        for query, ids in (("liv str", ["Abcdefghijk"]), ("str live", ["Abcdefghijk"]),
+                           ('"streaming live"', ["Abcdefghijk"]), ('"stream live"', []),
+                           ('"live stream"', []), ("artist stream", []), ("album artist", []),
+                           ("defgh", ["Abcdefghijk"]), ('"defgh"', []), ('"abcdefghijk"', ["Abcdefghijk"])):
+            with self.subTest(query=query):
+                result = collection({"q": [query]})
+                self.assertEqual([item["video_id"] for item in result["results"]], ids)
+                standalone = self.plugin.standalone_search_result_descriptors(
+                    query, search_fields={"titles", "ids", "channel_names"})
+                self.assertEqual([item["video_id"] for item in standalone["descriptors"]], ids)
+        hits = collection({"q": ["liv str"]})["results"][0]["searchHits"]
+        self.assertEqual([s["text"] for s in hits[0]["segments"] if s.get("match")], ["Streaming", "live"])
+        for exclusion, total in (("liv", 1), ('"liv"', 2), ("defgh", 1), ('"defgh"', 2)):
+            result = collection({"q": ["str"], "excluded_terms": [exclusion]})
+            self.assertEqual((result["total"], result["filterCounts"]["reaction_none"]), (total, total))
+
     def test_track_exclusions_precede_paging_and_filter_counts(self):
         with connection(self.plugin.db_path) as conn:
             rows, _ = parse_feed_page(page(row("Abcdefghijk", title="Song remix"), row("12345678901", title="Song")))
