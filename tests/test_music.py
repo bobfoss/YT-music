@@ -317,6 +317,25 @@ class MusicTests(unittest.TestCase):
         self.assertEqual(lookup('abcdefghijk', search_fields={'ids'})['descriptors'][0]['title'], 'Song')
         self.assertEqual(lookup('Song', search_fields=set())['descriptors'], [])
 
+    def test_quoted_search_matches_one_field_for_collection_and_standalone_tracks(self):
+        with connection(self.plugin.db_path) as conn:
+            rows, _ = parse_feed_page(page(row("Abcdefghijk", title="Live stream from festival"),
+                                           row("12345678901", title="Festival live new stream")))
+            store_feed(conn, rows)
+        query = 'festival "live stream"'
+        collection = lambda params: self.plugin.handle_api("GET", "collection", params)[1]
+        positive = collection({"q": [query]})
+        self.assertEqual(positive["total"], 1)
+        hits = positive["results"][0]["searchHits"]
+        self.assertEqual([s["text"] for s in hits[0]["segments"] if s.get("match")], ["Live stream", "festival"])
+        self.assertEqual(collection({"q": ['artist "live stream"']})["total"], 0)
+        self.assertEqual(collection({"q": ['"stream live"']})["total"], 0)
+        self.assertEqual(collection({"q": ['"festival artist"']})["total"], 0)
+        negative = collection({"q": ["festival"], "excluded_terms": ['"live stream"']})
+        self.assertEqual([r["video_id"] for r in negative["results"]], ["12345678901"])
+        lookup = self.plugin.standalone_search_result_descriptors
+        self.assertEqual([r["video_id"] for r in lookup(query)["descriptors"]], ["Abcdefghijk"])
+
     def test_track_exclusions_precede_paging_and_filter_counts(self):
         with connection(self.plugin.db_path) as conn:
             rows, _ = parse_feed_page(page(row("Abcdefghijk", title="Song remix"), row("12345678901", title="Song")))

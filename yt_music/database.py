@@ -12,6 +12,11 @@ from typing import Any, Iterator
 
 from yt_library.search_hits import text_segments
 
+try:
+    from yt_library.search_hits import search_parts
+except ImportError:  # Hosts before search_phrases_v1.
+    search_parts = None
+
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
@@ -98,8 +103,17 @@ def _music_dataset(source: str) -> str:
         FROM feed_entries)"""
 
 
+def _music_terms(query: str) -> tuple[list[str], bool]:
+    folded = query.casefold()
+    if search_parts is not None and '"' in folded:
+        parts = search_parts(folded)
+        if any(quoted for _, quoted in parts):
+            return [text for text, _ in parts], True
+    return folded.split(), False
+
+
 def music_search_hits(row: dict, query: str, fields: set[str] | None = None) -> list[dict]:
-    terms = query.casefold().split()
+    terms, quoted = _music_terms(query)
     if not terms:
         return []
     columns = (("titles", "title", "Track title"), ("channel_names", "artists", "Artist"),
@@ -109,12 +123,12 @@ def music_search_hits(row: dict, query: str, fields: set[str] | None = None) -> 
     combined = " ".join(str(row.get(column) or "") for _, column, _ in allowed).casefold()
     for field, column, label in allowed:
         value = str(row.get(column) or "")
-        if all(term in (combined if fields is None else value.casefold()) for term in terms):
+        if all(term in (combined if fields is None and not quoted else value.casefold()) for term in terms):
             segments = text_segments(value, terms)
             if any(segment.get("match") for segment in segments):
                 hits.append({"field": field, "label": label, "segments": segments})
-    if (fields is None or "ids" in fields) and re.fullmatch(r"[A-Za-z0-9_-]{11}", query):
-        if (video_id := str(row.get("video_id") or "")).lower() == query.lower():
+    if (fields is None or "ids" in fields) and len(terms) == 1 and re.fullmatch(r"[a-z0-9_-]{11}", terms[0]):
+        if (video_id := str(row.get("video_id") or "")).lower() == terms[0]:
             hits.append({"field": "ids", "segments": [{"text": video_id, "match": True}]})
     return hits
 
@@ -158,11 +172,12 @@ def _filtered_music(
         CASE WHEN music.unavailable OR COALESCE(music.video_id,'')='' THEN 'unavailable' ELSE 'unknown' END) AS availability,
         COALESCE(meta.reaction,'none') AS reaction, COALESCE(meta.membership,'non_member') AS membership
         FROM {dataset} music LEFT JOIN music_metadata meta ON meta.video_id=music.video_id)"""
-    text_fields = (
-        ["title || ' ' || artists || ' ' || album"] if search_fields is None
+    terms, quoted = _music_terms(query)
+    columns = (
+        ["title", "artists", "album"] if search_fields is None
         else [column for field, column in (("titles", "title"), ("channel_names", "artists")) if field in search_fields]
     )
-    terms = query.casefold().split()
+    text_fields = columns if quoted or search_fields is not None else [" || ' ' || ".join(columns)]
     matches = "1"
     args = []
     if terms:
@@ -171,18 +186,18 @@ def _filtered_music(
             for column in text_fields
         ) or "0"
         args = terms * len(text_fields)
-    if (search_fields is None or "ids" in search_fields) and re.fullmatch(r"[A-Za-z0-9_-]{11}", query):
+    if (search_fields is None or "ids" in search_fields) and len(terms) == 1 and re.fullmatch(r"[a-z0-9_-]{11}", terms[0]):
         matches = f"({matches}) OR lower(video_id) = ?"
-        args.append(query.lower())
+        args.append(terms[0])
     track_matches = f"MAX(CASE WHEN {matches} THEN 1 ELSE 0 END) OVER track"
     if excluded_terms:
-        omit = [f"instr(casefold({column}), omitted.value) > 0" for column in text_fields]
+        omit = [f"instr(casefold({column}), omitted.value) > 0" for column in columns]
         if search_fields is None or "ids" in search_fields:
             omit.append("lower(video_id) = omitted.value")
         if omit:
             excluded = "EXISTS (SELECT 1 FROM json_each(?) omitted WHERE " + " OR ".join(omit) + ")"
             track_matches += f" AND NOT MAX({excluded}) OVER track"
-            args.append(json.dumps([word.casefold() for word in excluded_terms]))
+            args.append(json.dumps([term for word in excluded_terms for term in _music_terms(word)[0]]))
     dataset = f"""(SELECT music.*,
         COUNT(*) OVER track AS play_count,
         ({track_matches}) AS track_matches,
